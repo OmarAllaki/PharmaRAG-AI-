@@ -1,4 +1,4 @@
-"""Pydantic v2 structured schemas for REST API requests and responses."""
+"""Pydantic v2 structured schemas for MediRAG REST API requests and responses."""
 
 from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional
@@ -46,6 +46,8 @@ class SourceCitation(BaseModel):
     document_id: str
     document_title: str
     source_authority: str
+    source_url: Optional[str] = None
+    original_language: str = "en"
     publication_date: str
     version: str
     section_title: str
@@ -76,7 +78,9 @@ class DocumentBrief(BaseModel):
     title: str
     filename: str
     file_type: str
+    kb_type: str = "openfda"
     source_authority: str
+    source_url: Optional[str] = None
     publication_date: str
     version: str
     language: str
@@ -89,17 +93,27 @@ class DocumentBrief(BaseModel):
 
 class MedicationResponse(BaseModel):
     id: str
+    openfda_set_id: Optional[str] = None
+    openfda_id: Optional[str] = None
     brand_name: str
     generic_name: str
     active_ingredients: List[str]
     therapeutic_class: str
     dosage_forms: str
+    purpose: str = ""
     indications: str
     posology: str
     contraindications: str
     warnings_precautions: str
     interactions: str
     side_effects: str
+    clinical_pharmacology: str = ""
+    pregnancy: str = ""
+    overdosage: str = ""
+    product_identifiers: Dict[str, Any] = {}
+    source_url: Optional[str] = None
+    image_url: Optional[str] = None
+    retrieved_at: Optional[str] = None
     primary_source_authority: str
     language: str
     updated_at: datetime
@@ -121,6 +135,7 @@ class ComparisonDimension(BaseModel):
 class MedicationCompareResponse(BaseModel):
     medications: List[MedicationResponse]
     matrix: List[ComparisonDimension]
+    missing_fields: Dict[str, List[str]] = {}
     ai_clinical_synthesis: str
     interaction_alert: Optional[str] = None
     safety_flags: List[SafetyFlag] = []
@@ -129,18 +144,36 @@ class MedicationCompareResponse(BaseModel):
 
 
 # ==============================================================================
-# Documents & Summarization Schemas
+# Documents, Uploaded Files & Scoped Query Schemas
 # ==============================================================================
 class ExtractedMedicationEntity(BaseModel):
     brand_name: str = ""
     generic_name: str = ""
     active_ingredients: List[str] = []
     dosages: List[str] = []
+    purpose: str = ""
     indications: str = ""
     contraindications: str = ""
     warnings_precautions: str = ""
     interactions: str = ""
     side_effects: str = ""
+    clinical_pharmacology: str = ""
+    pregnancy: str = ""
+    overdosage: str = ""
+
+
+class UploadedFileResponse(BaseModel):
+    id: str
+    user_id: Optional[str] = None
+    session_id: Optional[str] = None
+    document_id: str
+    original_filename: str
+    file_size_bytes: int
+    page_count: int
+    sha256_hash: Optional[str] = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
 
 
 class DocumentDetailResponse(BaseModel):
@@ -148,6 +181,7 @@ class DocumentDetailResponse(BaseModel):
     filename: str
     file_type: str
     title: str
+    kb_type: str = "openfda"
     source_authority: str
     source_url: Optional[str] = None
     publication_date: str
@@ -160,6 +194,12 @@ class DocumentDetailResponse(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class DocumentQueryRequest(BaseModel):
+    question: str = Field(..., min_length=2, max_length=2500)
+    language: Optional[Literal["en", "fr", "ar"]] = None
+    retrieval_mode: Literal["hybrid", "semantic", "keyword"] = "hybrid"
 
 
 class DocumentSummarizeRequest(BaseModel):
@@ -186,8 +226,10 @@ class DocumentSummaryResponse(BaseModel):
 class ChatAskRequest(BaseModel):
     question: str = Field(..., min_length=2, max_length=2500)
     conversation_id: Optional[str] = None
-    language: Literal["en", "fr", "ar"] = "en"
+    language: Optional[Literal["en", "fr", "ar"]] = None
     retrieval_mode: Literal["hybrid", "semantic", "keyword"] = "hybrid"
+    kb_type: Literal["openfda", "uploaded_pdf", "all"] = "openfda"
+    section_filter: Optional[str] = None
     source_authority: Optional[str] = None
     document_id: Optional[str] = None
     medication_id: Optional[str] = None
@@ -200,6 +242,8 @@ class ChatAskResponse(BaseModel):
     rewritten_query: str
     answer: str
     language: str
+    detected_language: Optional[str] = None
+    original_source_language: str = "en"
     confidence_score: float
     retrieval_quality: Literal["high", "medium", "low", "insufficient"]
     retrieval_mode: str
@@ -207,6 +251,7 @@ class ChatAskResponse(BaseModel):
     safety_flags: List[SafetyFlag]
     missing_information_notice: Optional[str] = None
     follow_up_suggestions: List[str] = []
+    pipeline_trace: Dict[str, Any] = {}
     disclaimer: str
     latency_ms: float
     cache_hit: bool = False
@@ -242,6 +287,55 @@ class ConversationDetailResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     messages: List[MessageResponse]
+
+
+# ==============================================================================
+# OpenFDA Live Ingestion & RAG Evaluation Schemas
+# ==============================================================================
+class OpenFDASyncRequest(BaseModel):
+    query: Optional[str] = None
+    limit: int = Field(default=10, ge=1, le=100)
+    skip: int = Field(default=0, ge=0, le=5000)
+
+
+class OpenFDASyncResponse(BaseModel):
+    fetched_count: int
+    indexed_count: int
+    skipped_count: int
+    medications: List[str] = []
+    source_api: str = "https://api.fda.gov/drug/label.json"
+    retrieved_at: str
+
+
+class EvaluationItemResult(BaseModel):
+    id: str
+    question: str
+    target_drug: str
+    expected_section: str
+    precision_at_k: float
+    recall_at_k: float
+    reciprocal_rank: float
+    faithfulness: float
+    answer_relevance: float = 1.0
+    citation_correct: bool
+    latency_ms: float
+    answer_preview: str
+
+
+class EvaluationBenchmarkResponse(BaseModel):
+    k: int
+    total_questions: int
+    precision_at_k: float
+    recall_at_k: float
+    mrr: float
+    answer_faithfulness: float
+    answer_relevance: float = 1.0
+    citation_correctness: float
+    avg_latency_ms: float
+    embedding_model: str
+    reranker_model: str
+    evaluated_at: str
+    results: List[EvaluationItemResult] = []
 
 
 # ==============================================================================

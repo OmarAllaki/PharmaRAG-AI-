@@ -1,0 +1,26 @@
+{
+  "project": "MediRAG — AI Pharmaceutical Assistant",
+  "source_authority": "OPENFDA_US",
+  "source_api": "https://api.fda.gov/drug/label.json",
+  "generated_at": "2026-12-24T18:32:53Z",
+  "embedding_model": "BAAI/bge-m3",
+  "reranker_model": "BAAI/bge-reranker-v2-m3",
+  "embedding_dimension": 384,
+  "total_medicines": 240,
+  "total_chunks": 1270,
+  "distinct_active_substances": 219,
+  "chunks_by_section": {
+    "General Overview": 60,
+    "Indications": 240,
+    "Posology & Dosage": 240,
+    "Warnings & Precautions": 214,
+    "Pregnancy": 59,
+    "Contraindications": 56,
+    "Side Effects": 236,
+    "Drug Interactions": 54,
+    "Clinical Pharmacology": 56,
+    "Overdosage": 55
+  },
+  "processed_dataset_path": "data/processed/openfda_medicines_200.json",
+  "seed_benchmark_seconds": 3.13
+}

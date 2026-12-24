@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { KeyRound, Loader2, ShieldCheck, UserCheck, UserPlus } from 'lucide-react';
-import { apiClient } from '../api/client';
+import { KeyRound, Loader2, LogOut, ShieldCheck, UserCheck, UserPlus } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { apiClient } from '../services/api';
 import type { Language } from '../types';
 
 export const AuthPage: React.FC = () => {
-  const { setSession, language, t } = useApp();
+  const { user, setSession, activateDemoSession, logout, language, t } = useApp();
   const navigate = useNavigate();
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
@@ -32,7 +32,7 @@ export const AuthPage: React.FC = () => {
               preferred_language: prefLang,
             });
       setSession(res.access_token, res.user);
-      navigate('/assistant');
+      navigate('/dashboard');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed');
     } finally {
@@ -40,60 +40,107 @@ export const AuthPage: React.FC = () => {
     }
   };
 
-  const quickDemoLogin = async (demoEmail: string, demoPassword: string) => {
-    setEmail(demoEmail);
-    setPassword(demoPassword);
-    setError(null);
+  const handleQuickRole = async (role: 'admin' | 'pharmacist') => {
     setLoading(true);
+    setError(null);
     try {
-      const res = await apiClient.login({ email: demoEmail, password: demoPassword });
-      setSession(res.access_token, res.user);
-      navigate('/assistant');
+      await activateDemoSession(role);
+      navigate(role === 'admin' ? '/dashboard' : '/chat');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Demo login failed');
+      setError(err instanceof Error ? err.message : 'Session switch failed');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="max-w-md mx-auto py-6 animate-fade-in">
-      <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-7 shadow-sm">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-sky-600 to-teal-500 text-white flex items-center justify-center shadow-sm">
-            <KeyRound className="w-5 h-5" />
+    <div className="max-w-md mx-auto py-4 space-y-4">
+      {user && (
+        <div className="rounded-lg bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 p-4 flex items-center justify-between gap-3 text-xs">
+          <div>
+            <span className="font-mono text-[10px] uppercase text-teal-600 font-semibold block">
+              {t('ACTIVE SESSION', 'SESSION ACTIVE', 'الجلسة النشطة')}
+            </span>
+            <p className="font-bold text-sm text-zinc-900 dark:text-zinc-100">{user.full_name}</p>
+            <p className="font-mono text-zinc-500">
+              {user.email} · {user.role.toUpperCase()}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={logout}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-800 hover:text-red-600 font-semibold"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>{t('Sign Out', 'Déconnexion', 'خروج')}</span>
+          </button>
+        </div>
+      )}
+
+      <div className="rounded-lg bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 p-6 space-y-5">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-md bg-teal-600 text-white flex items-center justify-center shrink-0">
+            <KeyRound className="w-4 h-4" />
           </div>
           <div>
-            <h1 className="text-xl font-extrabold text-slate-900 dark:text-white">
-              {mode === 'login'
-                ? t('Sign in to PharmaRAG AI', 'Connexion à PharmaRAG AI', 'تسجيل الدخول إلى PharmaRAG AI')
-                : t('Create Clinical Account', 'Créer un Compte', 'إنشاء حساب جديد')}
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <h1 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
               {t(
-                'JWT-secured access to RAG chat, document upload & history',
-                'Accès sécurisé JWT à l’assistant RAG et aux documents',
-                'وصول آمن للمساعد الدوائي وسجل المحادثات'
+                'MediRAG Authentication',
+                'Authentification MediRAG',
+                'تسجيل الدخول إلى MediRAG'
+              )}
+            </h1>
+            <p className="text-xs text-zinc-500">
+              {t(
+                'User & session isolation for uploaded PDFs and chat history',
+                'Isolation par utilisateur/session des PDF importés et de l’historique',
+                'عزل ملفات PDF وسجل المحادثات لكل مستخدم'
               )}
             </p>
           </div>
         </div>
 
-        {/* Mode Switch Tabs */}
-        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 mb-5">
+        {/* 1-Click Demo Accounts */}
+        <div className="space-y-2">
+          <p className="font-mono text-[10px] uppercase tracking-wider font-semibold text-zinc-400">
+            {t('1-CLICK DEMO SESSIONS', 'SESSIONS DÉMO EN 1 CLIC', 'جلسات تجريبية بنقرة واحدة')}
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => handleQuickRole('admin')}
+              className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-zinc-900 hover:bg-zinc-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold transition-colors"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Admin</span>
+            </button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => handleQuickRole('pharmacist')}
+              className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-zinc-200 dark:border-zinc-800 hover:border-teal-600 text-xs font-semibold transition-colors"
+            >
+              <UserCheck className="w-3.5 h-3.5 text-teal-600" />
+              <span>{t('Clinician', 'Pharmacien', 'صيدلي')}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-md bg-zinc-100 dark:bg-zinc-900">
           <button
             type="button"
             onClick={() => {
               setMode('login');
               setError(null);
             }}
-            className={`py-2 rounded-lg text-xs font-bold transition ${
+            className={`py-1.5 rounded text-xs font-semibold transition-colors ${
               mode === 'login'
-                ? 'bg-white dark:bg-slate-950 text-sky-600 dark:text-teal-400 shadow-xs'
-                : 'text-slate-500'
+                ? 'bg-white dark:bg-[#121215] text-zinc-900 dark:text-white shadow-2xs'
+                : 'text-zinc-500'
             }`}
           >
-            {t('Sign In', 'Connexion', 'تسجيل الدخول')}
+            {t('Sign In', 'Connexion', 'دخول')}
           </button>
           <button
             type="button"
@@ -101,27 +148,27 @@ export const AuthPage: React.FC = () => {
               setMode('register');
               setError(null);
             }}
-            className={`py-2 rounded-lg text-xs font-bold transition ${
+            className={`py-1.5 rounded text-xs font-semibold transition-colors ${
               mode === 'register'
-                ? 'bg-white dark:bg-slate-950 text-sky-600 dark:text-teal-400 shadow-xs'
-                : 'text-slate-500'
+                ? 'bg-white dark:bg-[#121215] text-zinc-900 dark:text-white shadow-2xs'
+                : 'text-zinc-500'
             }`}
           >
-            {t('Register', 'Inscription', 'إنشاء حساب')}
+            {t('Register', 'Inscription', 'حساب جديد')}
           </button>
         </div>
 
         {error && (
-          <div className="mb-4 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+          <div className="rounded-md bg-red-50 border border-red-200 p-3 text-xs text-red-700">
             {error}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-3.5">
           {mode === 'register' && (
             <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                {t('Full Name', 'Nom Complet', 'الاسم الكامل')}
+              <label className="block text-xs font-semibold mb-1">
+                {t('Full Name', 'Nom complet', 'الاسم الكامل')}
               </label>
               <input
                 type="text"
@@ -129,29 +176,27 @@ export const AuthPage: React.FC = () => {
                 minLength={2}
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                placeholder="Dr. Amina El Idrissi"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+                placeholder="Dr. Sara Benali"
+                className="w-full px-3 py-2 rounded-md border border-zinc-200 dark:border-zinc-800 bg-[#FAFAFA] dark:bg-[#09090B] text-sm"
               />
             </div>
           )}
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              {t('Email Address', 'Adresse Email', 'البريد الإلكتروني')}
-            </label>
+            <label className="block text-xs font-semibold mb-1">Email</label>
             <input
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="pharmacist@pharmarag.ai"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+              className="w-full px-3 py-2 rounded-md border border-zinc-200 dark:border-zinc-800 bg-[#FAFAFA] dark:bg-[#09090B] text-sm"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              {t('Password', 'Mot de Passe', 'كلمة المرور')}
+            <label className="block text-xs font-semibold mb-1">
+              {t('Password', 'Mot de passe', 'كلمة المرور')}
             </label>
             <input
               type="password"
@@ -160,22 +205,22 @@ export const AuthPage: React.FC = () => {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••••••"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+              className="w-full px-3 py-2 rounded-md border border-zinc-200 dark:border-zinc-800 bg-[#FAFAFA] dark:bg-[#09090B] text-sm"
             />
           </div>
 
           {mode === 'register' && (
             <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                {t('Preferred Language', 'Langue Préférée', 'اللغة المفضلة')}
+              <label className="block text-xs font-semibold mb-1">
+                {t('Preferred Language', 'Langue préférée', 'اللغة المفضلة')}
               </label>
               <select
                 value={prefLang}
                 onChange={(e) => setPrefLang(e.target.value as Language)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+                className="w-full px-3 py-2 rounded-md border border-zinc-200 dark:border-zinc-800 bg-[#FAFAFA] dark:bg-[#09090B] text-sm"
               >
-                <option value="en">English</option>
                 <option value="fr">Français</option>
+                <option value="en">English</option>
                 <option value="ar">العربية</option>
               </select>
             </div>
@@ -184,7 +229,7 @@ export const AuthPage: React.FC = () => {
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-700 hover:to-teal-600 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm disabled:opacity-60 transition"
+            className="w-full py-2.5 rounded-md bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-2 disabled:opacity-50 transition-colors"
           >
             {loading ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -193,38 +238,13 @@ export const AuthPage: React.FC = () => {
             ) : (
               <UserPlus className="w-4 h-4" />
             )}
-            {mode === 'login'
-              ? t('Sign In', 'Se Connecter', 'دخول')
-              : t('Create Account', 'Créer le Compte', 'تسجيل')}
+            <span>
+              {mode === 'login'
+                ? t('Sign In', 'Se connecter', 'تسجيل الدخول')
+                : t('Create Account', 'Créer le compte', 'إنشاء حساب')}
+            </span>
           </button>
         </form>
-
-        {/* Instant Demo Access Cards */}
-        <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            {t('Quick Evaluation Accounts', 'Comptes de Démonstration Rapide', 'حسابات تجريبية فورية')}
-          </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => quickDemoLogin('admin@pharmarag.ai', 'PharmaAdmin2026!')}
-              className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/50 text-sky-700 dark:text-sky-300 text-xs font-semibold transition"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              Admin Lead
-            </button>
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => quickDemoLogin('pharmacist@pharmarag.ai', 'PharmaDemo2026!')}
-              className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-teal-200 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40 hover:bg-teal-100 dark:hover:bg-teal-900/50 text-teal-700 dark:text-teal-300 text-xs font-semibold transition"
-            >
-              <UserCheck className="w-3.5 h-3.5" />
-              Pharmacist Demo
-            </button>
-          </div>
-        </div>
       </div>
     </div>
   );

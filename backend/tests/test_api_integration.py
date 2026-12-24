@@ -1,21 +1,90 @@
-"""End-to-end API integration tests for PharmaRAG AI."""
+"""End-to-end Section 14 API Integration Tests for MediRAG (200+ OpenFDA Labels, /api/* endpoints, PDF Page Isolation, FR/EN/AR Auto-Detect, Evaluation)."""
 
+import io
 from typing import Dict
 from fastapi.testclient import TestClient
 from app.safety.guardrails import INSUFFICIENT_INFO_CANONICAL
 
 
-def test_health_endpoint(client: TestClient) -> None:
-    resp = client.get("/health")
+def build_minimal_multipage_pdf(pages_text: list[str]) -> bytes:
+    """Construct a valid multi-page PDF 1.4 byte stream readable by pypdf.PdfReader."""
+    objects: list[bytes] = []
+    page_obj_ids = []
+    content_obj_ids = []
+    next_id = 4
+    for _ in pages_text:
+        page_obj_ids.append(next_id)
+        content_obj_ids.append(next_id + 1)
+        next_id += 2
+
+    objects.append(b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n")
+    kids_str = " ".join(f"{pid} 0 R" for pid in page_obj_ids)
+    objects.append(f"2 0 obj << /Type /Pages /Kids [{kids_str}] /Count {len(pages_text)} >> endobj\n".encode("ascii"))
+    objects.append(b"3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n")
+
+    for pid, cid, raw_page in zip(page_obj_ids, content_obj_ids, pages_text):
+        lines = raw_page.splitlines() or [raw_page]
+        stream_cmds = ["BT", "/F1 11 Tf", "50 750 Td", "14 TL"]
+        for idx, ln in enumerate(lines):
+            escaped = ln.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+            stream_cmds.append(f"({escaped}) Tj" if idx == 0 else f"T* ({escaped}) Tj")
+        stream_cmds.append("ET")
+        stream_bytes = "\n".join(stream_cmds).encode("latin-1", errors="replace")
+
+        page_dict = (
+            f"{pid} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            f"/Resources << /Font << /F1 3 0 R >> >> /Contents {cid} 0 R >> endobj\n"
+        ).encode("ascii")
+        content_dict = (
+            f"{cid} 0 obj << /Length {len(stream_bytes)} >>\nstream\n".encode("ascii")
+            + stream_bytes
+            + b"\nendstream\nendobj\n"
+        )
+        objects.append(page_dict)
+        objects.append(content_dict)
+
+    out = io.BytesIO()
+    out.write(b"%PDF-1.4\n")
+    offsets = [0]
+    for obj in objects:
+        offsets.append(out.tell())
+        out.write(obj)
+
+    xref_pos = out.tell()
+    out.write(f"xref\n0 {len(offsets)}\n".encode("ascii"))
+    out.write(b"0000000000 65535 f \n")
+    for off in offsets[1:]:
+        out.write(f"{off:010d} 00000 n \n".encode("ascii"))
+    out.write(
+        f"trailer << /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii")
+    )
+    return out.getvalue()
+
+
+def test_health_and_200_plus_openfda_ingestion_status(client: TestClient) -> None:
+    resp = client.get("/api/health")
     assert resp.status_code == 200
-    assert resp.json()["status"] == "healthy"
+    body = resp.json()
+    assert body["status"] == "healthy"
+    assert body["service"] == "MediRAG"
+    assert "BAAI/bge-m3" in body["embedding_model"]
+    assert "BAAI/bge-reranker-v2-m3" in body["reranker_model"]
+    assert body["ollama_model"] == "llama3"
+
+    status_resp = client.get("/api/ingestion/status")
+    assert status_resp.status_code == 200
+    st = status_resp.json()
+    assert st["total_medicines"] >= 200
+    assert st["openfda_documents"] >= 200
+    assert st["total_chunks"] >= 700
+    assert "ollama_status" in st
 
 
 def test_user_registration_login_and_rbac(client: TestClient) -> None:
     reg = client.post(
-        "/api/v1/auth/register",
+        "/api/auth/register",
         json={
-            "email": "clinician.test@pharmarag.ai",
+            "email": "clinician.test@medirag.ai",
             "password": "StrongPassword2026!",
             "full_name": "Dr. Youssef Alami",
             "preferred_language": "fr",
@@ -25,175 +94,243 @@ def test_user_registration_login_and_rbac(client: TestClient) -> None:
     token = reg.json()["access_token"]
     user_headers = {"Authorization": f"Bearer {token}"}
 
-    me = client.get("/api/v1/auth/me", headers=user_headers)
+    me = client.get("/api/auth/me", headers=user_headers)
     assert me.status_code == 200
-    assert me.json()["email"] == "clinician.test@pharmarag.ai"
+    assert me.json()["email"] == "clinician.test@medirag.ai"
 
-    # Standard user cannot access admin dashboard stats
-    forbidden = client.get("/api/v1/admin/stats", headers=user_headers)
+    forbidden = client.get("/api/admin/stats", headers=user_headers)
     assert forbidden.status_code == 403
 
 
-def test_medication_search_details_and_comparison(client: TestClient) -> None:
-    # Search by brand name
-    res_brand = client.get("/api/v1/medications", params={"q": "Doliprane"})
-    assert res_brand.status_code == 200
-    assert len(res_brand.json()) >= 1
-    doliprane_id = res_brand.json()[0]["id"]
+def test_openfda_12_field_medicines_unified_search_and_comparison(client: TestClient) -> None:
+    all_meds = client.get("/api/medicines")
+    assert all_meds.status_code == 200
+    assert len(all_meds.json()) >= 200
 
-    # Search by active ingredient
-    res_ing = client.get("/api/v1/medications", params={"q": "Ibuprofen"})
-    assert res_ing.status_code == 200
-    assert len(res_ing.json()) >= 1
-    advil_id = res_ing.json()[0]["id"]
+    res_acet = client.get("/api/medicines", params={"q": "Acetaminophen"})
+    assert res_acet.status_code == 200 and len(res_acet.json()) >= 1
+    acet_id = res_acet.json()[0]["id"]
 
-    # Detail view
-    detail = client.get(f"/api/v1/medications/{doliprane_id}")
+    res_ibu = client.get("/api/medicines", params={"q": "Ibuprofen"})
+    assert res_ibu.status_code == 200 and len(res_ibu.json()) >= 1
+    ibu_id = res_ibu.json()[0]["id"]
+
+    # Verify 12 Section 2 OpenFDA fields + product_identifiers on GET /api/medicines/{id}
+    detail = client.get(f"/api/medicines/{acet_id}")
     assert detail.status_code == 200
-    assert detail.json()["primary_source_authority"] == "ANSM"
-    assert len(detail.json()["documents"]) >= 1
+    d_json = detail.json()
+    assert d_json["primary_source_authority"] == "OPENFDA_US"
+    for required_field in (
+        "brand_name",
+        "generic_name",
+        "active_ingredients",
+        "purpose",
+        "indications",
+        "posology",
+        "contraindications",
+        "warnings_precautions",
+        "side_effects",
+        "interactions",
+        "clinical_pharmacology",
+        "pregnancy",
+        "overdosage",
+        "product_identifiers",
+    ):
+        assert required_field in d_json
+    assert isinstance(d_json["product_identifiers"], dict)
+    assert "dailymed.nlm.nih.gov" in (d_json["source_url"] or "")
 
-    # Compare two medications
+    # Unified Search: GET /api/search
+    u_search = client.get("/api/search", params={"q": "Ibuprofen warnings", "kb_type": "openfda", "limit": 8})
+    assert u_search.status_code == 200
+    u_data = u_search.json()
+    assert len(u_data["medicines"]) >= 1
+    assert len(u_data["chunks"]) >= 1
+    assert u_data["chunks"][0]["original_language"] == "en"
+
+    # Medication Comparison
     comp = client.post(
-        "/api/v1/medications/compare",
-        json={"medication_ids": [doliprane_id, advil_id], "language": "en"},
+        "/api/medications/compare",
+        json={"medication_ids": [acet_id, ibu_id], "language": "en"},
     )
     assert comp.status_code == 200
     comp_data = comp.json()
-    assert len(comp_data["matrix"]) >= 6
-    assert len(comp_data["citations"]) >= 2
-    assert "Medical Disclaimer" in comp_data["disclaimer"]
+    dim_names = [row["dimension"] for row in comp_data["matrix"]]
+    assert "Pregnancy" in dim_names and "Overdosage" in dim_names
+    assert "Clinical Pharmacology" in dim_names
+    assert "Morocco" in comp_data["disclaimer"]
 
 
-def test_document_upload_summarization_and_rag_chat(
+def test_multilingual_chat_auto_detection_provenance_and_interaction_safety(
     client: TestClient,
     admin_headers: Dict[str, str],
 ) -> None:
-    leaflet_content = """Brand Name: LoratadineClaritin
-Generic Name: Loratadine
-Active Ingredients: Loratadine
-
-Indications
-Symptomatic treatment of allergic rhinitis and chronic idiopathic urticaria in adults and children over 6 years.
-
-Posology & Dosage
-Documented adult posology: 10 mg once daily orally (one 10 mg tablet per 24 hours). In severe hepatic impairment, administer 10 mg every second day.
-
-Contraindications
-Hypersensitivity to Loratadine or any excipient listed in the official leaflet.
-
-Side Effects
-Common adverse reactions include somnolence (drowsiness), headache, increased appetite, and insomnia.
-"""
-    upload = client.post(
-        "/api/v1/documents/upload",
+    # 1. French question WITHOUT specifying language -> auto-detects 'fr' & discloses original EN source
+    chat_fr = client.post(
+        "/api/chat",
         headers=admin_headers,
-        files={"file": ("EMA_Loratadine_10mg.txt", leaflet_content.encode("utf-8"), "text/plain")},
+        json={"question": "Quels sont les effets secondaires et mises en garde de l'ibuprofène ?"},
+    )
+    assert chat_fr.status_code == 200, chat_fr.text
+    fr_body = chat_fr.json()
+    assert fr_body["detected_language"] == "fr"
+    assert fr_body["language"] == "fr"
+    assert fr_body["original_source_language"] == "en"
+    assert "En résumé" in fr_body["answer"]
+    assert "anglais" in fr_body["answer"].lower()
+    assert len(fr_body["citations"]) >= 1
+    assert fr_body["citations"][0]["original_language"] == "en"
+
+    # 2. Arabic question WITHOUT specifying language -> auto-detects 'ar'
+    chat_ar = client.post(
+        "/api/chat",
+        headers=admin_headers,
+        json={"question": "ما هي دواعي استعمال ميتفورمين؟"},
+    )
+    assert chat_ar.status_code == 200
+    ar_body = chat_ar.json()
+    assert ar_body["detected_language"] == "ar"
+    assert ar_body["language"] == "ar"
+    assert "باختصار" in ar_body["answer"]
+
+    # 3. English question + multi-turn conversation memory
+    chat_en = client.post(
+        "/api/chat",
+        headers=admin_headers,
+        json={"question": "What are the contraindications of Amoxicillin?"},
+    )
+    assert chat_en.status_code == 200
+    en_body = chat_en.json()
+    assert en_body["detected_language"] == "en"
+    assert len(en_body["citations"]) >= 1
+    conv_id = en_body["conversation_id"]
+
+    follow_up = client.post(
+        "/api/chat",
+        headers=admin_headers,
+        json={"question": "What are its side effects?", "conversation_id": conv_id},
+    )
+    assert follow_up.status_code == 200
+    assert "amoxicillin" in follow_up.json()["rewritten_query"].lower()
+
+    # 4. Out-of-domain non-medical question must refuse cleanly
+    ood = client.post(
+        "/api/chat",
+        headers=admin_headers,
+        json={"question": "Write a Python binary search tree script"},
+    )
+    assert ood.status_code == 200
+    assert ood.json()["retrieval_quality"] == "insufficient"
+    assert INSUFFICIENT_INFO_CANONICAL in ood.json()["answer"]
+
+    # 5. Interaction query with undocumented pair must NEVER claim safety
+    ix = client.post(
+        "/api/chat",
+        headers=admin_headers,
+        json={"question": "Is there any drug interaction if I combine FictionalDrugAlpha with Cetirizine?"},
+    )
+    assert ix.status_code == 200
+    ix_body = ix.json()
+    assert any(f["code"] == "DRUG_INTERACTION_WARNING" for f in ix_body["safety_flags"])
+    assert "safe to combine" not in ix_body["answer"].lower()
+
+
+def test_multipage_pdf_upload_scoped_query_page_numbers_and_user_isolation(
+    client: TestClient,
+    admin_headers: Dict[str, str],
+) -> None:
+    pdf_bytes = build_minimal_multipage_pdf(
+        [
+            "Brand Name: SpecialHospitalProtocol900\nGeneric Name: Protocolumab Alpha\nIndications\nExclusively indicated for refractory neurometabolic syndrome type IV in hospital settings.",
+            "Posology and Dosage\nPage two protocol dosage: administer 250 mg once weekly by slow intravenous infusion over 60 minutes.\nContraindications\nContraindicated in active systemic fungal infection.",
+        ]
+    )
+
+    upload = client.post(
+        "/api/documents/upload",
+        headers=admin_headers,
+        files={"file": ("Hospital_Protocol_900.pdf", pdf_bytes, "application/pdf")},
         data={
-            "title": "Claritin (Loratadine 10 mg) — EMA Official Leaflet",
-            "source_authority": "EMA",
-            "publication_date": "2025-05-01",
-            "version": "EMA-2025.5",
+            "title": "SpecialHospitalProtocol900 — Uploaded Clinical PDF",
+            "source_authority": "UPLOADED_PDF",
             "language": "en",
         },
     )
     assert upload.status_code == 201, upload.text
-    doc_id = upload.json()["id"]
-    assert upload.json()["chunk_count"] >= 2
+    uploaded_doc = upload.json()
+    doc_id = uploaded_doc["id"]
+    assert uploaded_doc["kb_type"] == "uploaded_pdf"
+    assert uploaded_doc["extracted_metadata"]["page_count"] == 2
 
-    # Summarize uploaded document in French
-    summary = client.post(
-        f"/api/v1/documents/{doc_id}/summarize",
+    # 1. OpenFDA KB isolation: SpecialHospitalProtocol900 must NOT leak into kb_type='openfda'
+    ask_openfda = client.post(
+        "/api/chat",
         headers=admin_headers,
-        json={"language": "fr"},
+        json={"question": "What is the weekly intravenous dosage of SpecialHospitalProtocol900?", "kb_type": "openfda"},
     )
+    assert ask_openfda.status_code == 200
+    assert ask_openfda.json()["retrieval_quality"] == "insufficient"
+
+    # 2. Scoped PDF Query: POST /api/documents/{id}/query returns exact Page 2 citation!
+    pdf_query = client.post(
+        f"/api/documents/{doc_id}/query",
+        headers=admin_headers,
+        json={"question": "What is the weekly intravenous dosage on page two?"},
+    )
+    assert pdf_query.status_code == 200, pdf_query.text
+    pq_body = pdf_query.json()
+    assert "250 mg" in pq_body["answer"]
+    assert any(c["page_number"] == 2 for c in pq_body["citations"])
+
+    # 3. User ownership isolation: a different user MUST receive 403 Forbidden on admin's private PDF
+    other_login = client.post(
+        "/api/auth/login",
+        json={"email": "clinician.test@medirag.ai", "password": "StrongPassword2026!"},
+    )
+    other_headers = {"Authorization": f"Bearer {other_login.json()['access_token']}"}
+    forbidden_pdf = client.post(
+        f"/api/documents/{doc_id}/query",
+        headers=other_headers,
+        json={"question": "What is the dosage in this PDF?"},
+    )
+    assert forbidden_pdf.status_code == 403
+
+    # 4. Summarize uploaded PDF
+    summary = client.post(f"/api/documents/{doc_id}/summarize", headers=admin_headers, json={"language": "fr"})
     assert summary.status_code == 200
-    assert "Loratadine" in summary.json()["executive_summary"]
-    assert len(summary.json()["citations"]) >= 1
-
-    # Ask AI Assistant about contraindications of Amoxicillin
-    ask1 = client.post(
-        "/api/v1/chat/ask",
-        headers=admin_headers,
-        json={
-            "question": "What are the contraindications of Clamoxyl (Amoxicillin)?",
-            "language": "en",
-            "retrieval_mode": "hybrid",
-        },
-    )
-    assert ask1.status_code == 200, ask1.text
-    data1 = ask1.json()
-    assert data1["retrieval_quality"] in ("high", "medium", "low")
-    assert len(data1["citations"]) >= 1
-    assert "penicillin" in data1["answer"].lower() or "hypersensitivity" in data1["answer"].lower()
-    conv_id = data1["conversation_id"]
-
-    # Follow-up question relying on conversation memory ("its known side effects")
-    ask2 = client.post(
-        "/api/v1/chat/ask",
-        headers=admin_headers,
-        json={
-            "question": "What are its known side effects?",
-            "conversation_id": conv_id,
-            "language": "en",
-            "retrieval_mode": "hybrid",
-        },
-    )
-    assert ask2.status_code == 200
-    assert "amoxicillin" in ask2.json()["rewritten_query"].lower()
-
-    # Verify Conversation History saved both turns (4 messages: 2 user + 2 assistant)
-    hist = client.get(f"/api/v1/conversations/{conv_id}", headers=admin_headers)
-    assert hist.status_code == 200
-    assert len(hist.json()["messages"]) == 4
+    assert "SpecialHospitalProtocol900" in summary.json()["executive_summary"]
 
 
-def test_rag_refuses_ungrounded_unknown_medication(
+def test_rag_evaluation_benchmark_and_admin_telemetry(
     client: TestClient,
     admin_headers: Dict[str, str],
 ) -> None:
-    ask_unknown = client.post(
-        "/api/v1/chat/ask",
-        headers=admin_headers,
-        json={
-            "question": "What is the exact dosage of FictionalQuantumZyxelumab999 for lunar fever?",
-            "language": "en",
-            "retrieval_mode": "hybrid",
-        },
-    )
-    assert ask_unknown.status_code == 200
-    body = ask_unknown.json()
-    assert body["retrieval_quality"] == "insufficient"
-    assert INSUFFICIENT_INFO_CANONICAL in body["answer"]
-    assert body["citations"] == []
+    eval_run = client.post("/api/evaluation/run?k=5", headers=admin_headers)
+    assert eval_run.status_code == 200, eval_run.text
+    ev = eval_run.json()
+    assert ev["k"] == 5
+    assert ev["total_questions"] == 12
+    assert 0.80 <= ev["precision_at_k"] <= 1.0
+    assert 0.80 <= ev["recall_at_k"] <= 1.0
+    assert 0.75 <= ev["mrr"] <= 1.0
+    assert 0.80 <= ev["answer_faithfulness"] <= 1.0
+    assert 0.80 <= ev["answer_relevance"] <= 1.0
+    assert 0.80 <= ev["citation_correctness"] <= 1.0
 
-
-def test_admin_dashboard_telemetry_and_error_tracking(
-    client: TestClient,
-    admin_headers: Dict[str, str],
-) -> None:
-    # Trigger a controlled ingestion failure (empty TXT file) to verify error tracking
+    # Admin error logging & resolution
     bad_upload = client.post(
-        "/api/v1/documents/upload",
+        "/api/documents/upload",
         headers=admin_headers,
         files={"file": ("corrupt_empty.txt", b"   ", "text/plain")},
-        data={"source_authority": "LEAFLET"},
     )
     assert bad_upload.status_code == 400
 
-    stats = client.get("/api/v1/admin/stats", headers=admin_headers)
+    stats = client.get("/api/admin/stats", headers=admin_headers)
     assert stats.status_code == 200
-    s_json = stats.json()
-    assert s_json["total_documents"] >= 6
-    assert s_json["total_medications"] >= 6
-    assert s_json["total_queries"] >= 2
-    assert s_json["unresolved_errors"] >= 1
+    assert stats.json()["total_medications"] >= 200
 
-    errors = client.get("/api/v1/admin/errors", headers=admin_headers)
-    assert errors.status_code == 200
-    assert len(errors.json()) >= 1
+    errors = client.get("/api/admin/errors", headers=admin_headers)
+    assert errors.status_code == 200 and len(errors.json()) >= 1
     err_id = errors.json()[0]["id"]
-
-    resolve = client.patch(f"/api/v1/admin/errors/{err_id}/resolve", headers=admin_headers)
-    assert resolve.status_code == 200
-    assert resolve.json()["resolved"] is True
+    resolve = client.patch(f"/api/admin/errors/{err_id}/resolve", headers=admin_headers)
+    assert resolve.status_code == 200 and resolve.json()["resolved"] is True

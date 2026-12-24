@@ -1,0 +1,74 @@
+[
+  {
+    "id": "EVAL-01",
+    "question": "What are the FDA-approved therapeutic indications and usage of Metformin?",
+    "target_drug": "metformin",
+    "expected_section": "Indications"
+  },
+  {
+    "id": "EVAL-02",
+    "question": "What is the recommended adult dosage and administration schedule for Acetaminophen?",
+    "target_drug": "paracetamol",
+    "expected_section": "Posology & Dosage"
+  },
+  {
+    "id": "EVAL-03",
+    "question": "What are the documented contraindications of Amoxicillin regarding penicillin or beta-lactam hypersensitivity?",
+    "target_drug": "amoxicillin",
+    "expected_section": "Contraindications"
+  },
+  {
+    "id": "EVAL-04",
+    "question": "What cardiovascular and gastrointestinal warnings and precautions are listed in the Ibuprofen FDA label?",
+    "target_drug": "ibuprofen",
+    "expected_section": "Warnings & Precautions"
+  },
+  {
+    "id": "EVAL-05",
+    "question": "What drug interactions are documented for Omeprazole (such as Clopidogrel or CYP2C19 substrates)?",
+    "target_drug": "omeprazole",
+    "expected_section": "Drug Interactions"
+  },
+  {
+    "id": "EVAL-06",
+    "question": "What common adverse reactions and side effects are reported in the Albuterol (Salbutamol) FDA label?",
+    "target_drug": "salbutamol",
+    "expected_section": "Side Effects"
+  },
+  {
+    "id": "EVAL-07",
+    "question": "What does the official FDA drug label state regarding Atorvastatin use during pregnancy and lactation?",
+    "target_drug": "atorvastatin",
+    "expected_section": "Pregnancy"
+  },
+  {
+    "id": "EVAL-08",
+    "question": "What are the signs, toxicity risks, and clinical management of Acetaminophen overdosage in the FDA label?",
+    "target_drug": "paracetamol",
+    "expected_section": "Overdosage"
+  },
+  {
+    "id": "EVAL-09",
+    "question": "What fetal toxicity and pregnancy warnings are documented in the Losartan FDA label?",
+    "target_drug": "losartan",
+    "expected_section": "Pregnancy"
+  },
+  {
+    "id": "EVAL-10",
+    "question": "Quels sont les effets secondaires et contre-indications de l'ibuprofène selon la notice officielle ?",
+    "target_drug": "ibuprofen",
+    "expected_section": "Side Effects"
+  },
+  {
+    "id": "EVAL-11",
+    "question": "What is the FDA-approved pediatric dosage of QuantumabZyxel999 for viral lunar fever?",
+    "target_drug": "UNANSWERABLE",
+    "expected_section": "NONE"
+  },
+  {
+    "id": "EVAL-12",
+    "question": "Can FictionalNeuroxiban-750 be prescribed during the third trimester of pregnancy?",
+    "target_drug": "UNANSWERABLE",
+    "expected_section": "NONE"
+  }
+]

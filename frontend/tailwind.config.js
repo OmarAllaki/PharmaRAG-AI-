@@ -5,21 +5,23 @@ export default {
   theme: {
     extend: {
       colors: {
-        pharma: {
-          50: '#f0f9ff',
-          100: '#e0f2fe',
-          500: '#0ea5e9',
-          600: '#0284c7',
-          700: '#0369a1',
-        },
-        tealaccent: {
-          400: '#2dd4bf',
-          500: '#14b8a6',
-          600: '#0d9488',
+        obsidian: {
+          950: '#09090B',
+          900: '#121215',
+          800: '#1C1C21',
         },
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+        sans: [
+          'Plus Jakarta Sans',
+          'IBM Plex Sans Arabic',
+          'Inter',
+          'system-ui',
+          '-apple-system',
+          'Segoe UI',
+          'sans-serif',
+        ],
+        mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
       },
     },
   },

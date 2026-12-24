@@ -1,4 +1,4 @@
-"""Document ingestion: PDF, DOCX, TXT extraction, cleaning, and structured pharmaceutical entity extraction."""
+"""Document ingestion: PDF (with per-page extraction), DOCX, TXT cleaning, and structured pharmaceutical entity extraction."""
 
 import io
 import re
@@ -7,14 +7,18 @@ from app.schemas.payloads import ExtractedMedicationEntity
 
 
 SECTION_PATTERNS: List[Tuple[str, str]] = [
-    ("Indications", r"(?i)^(1\.?\s*)?(therapeutic\s+indications?|indications?\s+th[ée]rapeutiques?|uses|what\s+.+\s+is\s+used\s+for|indications?|دواعي\s+الاستعمال)"),
-    ("Posology & Dosage", r"(?i)^(2\.?\s*)?(posology|dosage(\s+and\s+administration)?|posologie(\s+et\s+mode\s+d'administration)?|how\s+to\s+take|dosing|الجرعة\s*وطريقة\s*الاستعمال|الجرعة)"),
-    ("Contraindications", r"(?i)^(3\.?\s*)?(contra[- ]?indications?|do\s+not\s+take|when\s+not\s+to\s+use|موانع\s+الاستعمال)"),
-    ("Warnings & Precautions", r"(?i)^(4\.?\s*)?(special\s+warnings|warnings(\s+and\s+precautions)?|mises?\s+en\s+garde(\s+et\s+pr[ée]cautions)?|precautions|التحذيرات\s*والاحتياطات|احتياطات)"),
-    ("Drug Interactions", r"(?i)^(5\.?\s*)?(drug\s+interactions?|interactions?(\s+m[ée]dicamenteuses)?|other\s+medicines|التفاعلات\s+الدوائية)"),
-    ("Side Effects", r"(?i)^(6\.?\s*)?(adverse\s+reactions?|side\s+effects?|undesirable\s+effects?|effets?\s+ind[ée]sirables?|possible\s+side\s+effects|الأعراض\s+الجانبية|الآثار\s+الجانبية)"),
+    ("Purpose", r"(?i)^(purpose|therapeutic\s+purpose|objet|هدف\s+الاستعمال)$"),
+    ("Indications", r"(?i)^(1\.?\s*)?(therapeutic\s+indications?|indications?\s+th[ée]rapeutiques?|indications?\s+and\s+usage|uses|what\s+.+\s+is\s+used\s+for|indications?|دواعي\s+الاستعمال)"),
+    ("Posology & Dosage", r"(?i)^(2\.?\s*)?(posology|dosage(\s+and\s+administration)?|posologie(\s+et\s+mode\s+d'administration)?|how\s+to\s+take|dosing|directions|الجرعة\s*وطريقة\s*الاستعمال|الجرعة)"),
+    ("Contraindications", r"(?i)^(3\.?\s*|4\.?\s*)?(contra[- ]?indications?|do\s+not\s+take|do\s+not\s+use|when\s+not\s+to\s+use|موانع\s+الاستعمال)"),
+    ("Warnings & Precautions", r"(?i)^(4\.?\s*|5\.?\s*)?(boxed\s+warning|special\s+warnings|warnings(\s+and\s+precautions)?|mises?\s+en\s+garde(\s+et\s+pr[ée]cautions)?|precautions|التحذيرات\s*والاحتياطات|احتياطات)"),
+    ("Drug Interactions", r"(?i)^(5\.?\s*|7\.?\s*)?(drug\s+interactions?|interactions?(\s+m[ée]dicamenteuses)?|other\s+medicines|التفاعلات\s+الدوائية)"),
+    ("Side Effects", r"(?i)^(6\.?\s*)?(adverse\s+reactions?|side\s+effects?|undesirable\s+effects?|effets?\s+ind[ée]sirables?|effets?\s+secondaires?|possible\s+side\s+effects|الأعراض\s+الجانبية|الآثار\s+الجانبية)"),
+    ("Pregnancy", r"(?i)^(8\.?\s*)?(pregnancy(\s+and\s+lactation|\s+or\s+breast[- ]?feeding)?|grossesse(\s+et\s+allaitement)?|use\s+in\s+specific\s+populations|الحمل\s*والرضاعة|الحمل)"),
+    ("Overdosage", r"(?i)^(10\.?\s*)?(overdosage|overdose|surdosage|فرط\s+الجرعة|جرعة\s+زائدة)"),
+    ("Clinical Pharmacology", r"(?i)^(12\.?\s*)?(clinical\s+pharmacology|mechanism\s+of\s+action|pharmacologie\s+clinique|آلية\s+العمل)"),
     ("Composition & Active Ingredients", r"(?i)^(composition|active\s+ingredients?|substances?\s+actives?|qualitative\s+and\s+quantitative|التركيب|المادة\s+الفعالة)"),
-    ("Storage & Regulatory Info", r"(?i)^(storage|conservation|marketing\s+authori[sz]ation|regulatory|شروط\s+الحفظ)"),
+    ("Storage & Regulatory Info", r"(?i)^(storage|conservation|how\s+supplied|marketing\s+authori[sz]ation|regulatory|شروط\s+الحفظ)"),
 ]
 
 DOSAGE_FINDER = re.compile(r"\b\d+(?:[.,]\d+)?\s*(?:mg|g|mcg|µg|ml|iu|ui)(?:/\d*\s*(?:ml|dose|day|jour))?\b", re.IGNORECASE)
@@ -55,7 +59,6 @@ def extract_text_from_bytes(filename: str, file_bytes: bytes) -> Tuple[str, List
 
         doc = DocxDocument(io.BytesIO(file_bytes))
         paragraphs = [p.text.strip() for p in doc.paragraphs if p.text and p.text.strip()]
-        # Also extract tables if present in pharmaceutical monographs
         for table in doc.tables:
             for row in table.rows:
                 cells = [c.text.strip() for c in row.cells if c.text and c.text.strip()]
@@ -107,14 +110,13 @@ def segment_into_clinical_sections(text: str) -> Dict[str, str]:
 
 
 def extract_structured_medication_info(text: str, fallback_title: str = "") -> ExtractedMedicationEntity:
-    """Deterministically parse medication names, active ingredients, dosages, contraindications, and side effects."""
+    """Deterministically parse medication names, active ingredients, dosages, purpose, pharmacology, and clinical sections."""
     sections = segment_into_clinical_sections(text)
 
     brand_name = ""
     generic_name = ""
     active_ingredients: List[str] = []
 
-    # Look for explicit metadata lines in the header or composition section
     patterns_brand = [
         r"(?im)^(?:brand\s*name|medication|product\s*name|nom\s*commercial|sp[ée]cialit[ée]|اسم\s*الدواء)\s*[:\-]\s*(.+)$",
     ]
@@ -167,9 +169,13 @@ def extract_structured_medication_info(text: str, fallback_title: str = "") -> E
         generic_name=generic_name,
         active_ingredients=active_ingredients,
         dosages=dosages_found,
+        purpose=sections.get("Purpose", "")[:800],
         indications=sections.get("Indications", sections.get("General Overview", ""))[:1500],
         contraindications=sections.get("Contraindications", "")[:1500],
         warnings_precautions=sections.get("Warnings & Precautions", "")[:1500],
         interactions=sections.get("Drug Interactions", "")[:1500],
         side_effects=sections.get("Side Effects", "")[:1500],
+        clinical_pharmacology=sections.get("Clinical Pharmacology", "")[:1500],
+        pregnancy=sections.get("Pregnancy", "")[:1500],
+        overdosage=sections.get("Overdosage", "")[:1500],
     )

@@ -1,32 +1,26 @@
-# Python
+# Python & Virtual Environments
+.venv/
+venv/
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
-.Python
-venv/
-.venv/
-env/
 .pytest_cache/
+
+# Local SQLite Databases & Uploads
 *.db
 *.sqlite3
-uploads/
+backend/uploads/
 
-# Environment variables (never commit secrets)
+# Environment Secrets
 .env
 .env.local
-.env.production
 
-# Node / Frontend
+# Node / Vite Frontend Build Artifacts
 node_modules/
+frontend/node_modules/
 frontend/dist/
-frontend/build/
-*.tsbuildinfo
-*.log
-npm-debug.log*
 
-# IDE & OS
-.vscode/
-.idea/
+# OS & Editor
 .DS_Store
 Thumbs.db
+.vscode/
+.idea/

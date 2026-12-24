@@ -1,262 +1,279 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Activity,
   ArrowRight,
-  BookOpenCheck,
-  Bot,
+  Cpu,
   Database,
-  FileSearch,
   FileUp,
-  GitCompare,
-  Globe2,
+  Filter,
+  Globe,
+  LayoutDashboard,
+  MessageSquare,
   Pill,
+  Settings,
   ShieldCheck,
-  Sparkles,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { apiClient } from '../services/api';
 
 export const LandingPage: React.FC = () => {
-  const { t, user } = useApp();
+  const { t } = useApp();
+  const [medicineCount, setMedicineCount] = useState<number | null>(null);
 
-  const features = [
+  useEffect(() => {
+    apiClient
+      .getMedicines()
+      .then((meds) => setMedicineCount(meds.length))
+      .catch(() => {});
+  }, []);
+
+  const ragFlow = [
     {
-      icon: Bot,
-      title: t('Grounded RAG AI Assistant', 'Assistant IA RAG Vérifié', 'مساعد ذكي موثق بتقنية RAG'),
+      step: '01',
+      icon: Globe,
+      title: 'OpenFDA API + PDFs',
       desc: t(
-        'Natural language answers strictly anchored in official pharmaceutical documents with inline [Source N] citations and confidence scoring.',
-        'Réponses ancrées exclusivement dans les notices officielles avec citations [Source N] et score de confiance.',
-        'إجابات دقيقة مستندة حصرياً إلى الوثائق الرسمية مع استشهادات مرجعية ومؤشر موثوقية.'
+        'Ingests 200+ real U.S. FDA SPL drug labels (12 clinical fields + RxNorm/DailyMed IDs) alongside isolated user PDFs.',
+        'Ingère 200+ vraies notices officielles US FDA (12 champs cliniques + identifiants RxNorm/DailyMed) et vos PDF isolés.',
+        'استيراد أكثر من 200 نشرة دوائية رسمية من هيئة الغذاء والدواء الأمريكية (OpenFDA) بالإضافة إلى ملفات PDF.'
       ),
-      link: '/assistant',
+    },
+    {
+      step: '02',
+      icon: FileUp,
+      title: t('Section Chunker', 'Découpage par Section', 'التقسيم الدلالي'),
+      desc: t(
+        'Normalizes SPL markup and splits notices by clinical section & PDF page number without losing drug provenance.',
+        'Nettoie le balisage SPL et découpe les notices par rubrique clinique et numéro de page PDF.',
+        'تنظيف النصوص وتقسيم النشرات حسب الأقسام السريرية وأرقام صفحات PDF.'
+      ),
+    },
+    {
+      step: '03',
+      icon: Cpu,
+      title: 'BGE-M3 Embeddings',
+      desc: t(
+        'Encodes pharmaceutical passages and multilingual queries (FR / EN / AR) into dense semantic vectors.',
+        'Vectorise les passages pharmaceutiques et les questions multilingues (FR / EN / AR) via BAAI/bge-m3.',
+        'تحويل النصوص الدوائية والأسئلة متعددة اللغات (FR / EN / AR) إلى متجهات دلالية.'
+      ),
+    },
+    {
+      step: '04',
+      icon: Database,
+      title: 'PostgreSQL + pgvector',
+      desc: t(
+        'Persists vectors, source metadata, original language tags, and user/session-isolated PDF chunks.',
+        'Stocke les vecteurs, métadonnées sources, langue originale et documents PDF isolés par session.',
+        'تخزين المتجهات والبيانات الوصفية وملفات PDF المعزولة لكل مستخدم في PostgreSQL + pgvector.'
+      ),
+    },
+    {
+      step: '05',
+      icon: Filter,
+      title: 'Hybrid BM25 + Reranker',
+      desc: t(
+        'Fuses dense vector search with lexical BM25 (RRF) and re-scores top passages with BAAI/bge-reranker-v2-m3.',
+        'Fusionne recherche vectorielle + BM25 lexical (RRF) puis reclasse via BAAI/bge-reranker-v2-m3.',
+        'دمج البحث المتجهي مع البحث المعجمي BM25 وإعادة ترتيب النتائج بأعلى دقة.'
+      ),
+    },
+    {
+      step: '06',
+      icon: ShieldCheck,
+      title: 'Ollama Llama 3 & Safety',
+      desc: t(
+        'Synthesizes answers in the user’s language with [Source N] citations, page numbers, and interaction-uncertainty guards.',
+        'Génère la réponse dans la langue détectée via Ollama Llama 3 avec citations [Source N] et garde-fous médicaux.',
+        'توليد الإجابة بلغة السؤال عبر Ollama Llama 3 مع توثيق المصادر وضوابط السلامة الدوائية.'
+      ),
+    },
+  ];
+
+  const capabilities = [
+    {
+      icon: MessageSquare,
+      title: t('Multilingual RAG Chat', 'Chat Pharmaceutique Multilingue', 'محادثة دوائية متعددة اللغات'),
+      desc: t(
+        'Auto-detects French, English, or Arabic questions and cites verbatim US FDA sections & DailyMed links.',
+        'Détecte automatiquement le français, l’anglais ou l’arabe et cite les sections exactes OpenFDA & DailyMed.',
+        'يكتشف تلقائياً العربية أو الفرنسية أو الإنجليزية مع توثيق الأقسام الرسمية.'
+      ),
+      to: '/chat',
     },
     {
       icon: Pill,
-      title: t('Medication Monograph Search', 'Recherche de Médicaments', 'البحث في الموسوعة الدوائية'),
+      title: t('200+ OpenFDA Monographs', 'Catalogue 200+ Notices OpenFDA', 'أكثر من 200 دواء من OpenFDA'),
       desc: t(
-        'Instant lookup by brand name, generic INN, or active ingredient across ANSM, EMA, FDA, WHO, and Moroccan MoH monographs.',
-        'Recherche par nom commercial, DCI ou substance active à travers ANSM, EMA, FDA, OMS et DMP Maroc.',
-        'بحث فوري بالاسم التجاري أو العلمي أو المادة الفعالة عبر الهيئات الدوائية المعتمدة.'
+        'Explore Purpose, Indications, Dosage, Warnings, Contraindications, Interactions, Clinical Pharmacology & RxNorm IDs.',
+        'Explorez Rôle, Indications, Posologie, Mises en garde, Contre-indications, Pharmacologie clinique & RxCUI.',
+        'تصفح دواعي الاستعمال والجرعات والتحذيرات والتفاعلات وعلم الأدوية السريري.'
       ),
-      link: '/medications',
+      to: '/medicines',
     },
     {
       icon: FileUp,
-      title: t('Document Intelligence & Upload', 'Ingestion PDF / DOCX / TXT', 'رفع وتحليل النشرات الدوائية'),
+      title: t('PDF Leaflet Analysis & Page Q&A', 'Analyse PDF & Questions par Page', 'تحليل ملفات PDF بأرقام الصفحات'),
       desc: t(
-        'Upload official leaflets to automatically extract active ingredients, dosages, contraindications, and index into pgvector.',
-        'Importez vos notices PDF, DOCX ou TXT pour extraire posologies, contre-indications et indexer dans pgvector.',
-        'ارفع ملفات PDF وDOCX وTXT لاستخراج المواد الفعالة والجرعات وموانع الاستعمال تلقائياً.'
+        'Upload external pharmaceutical PDFs, generate summaries, and query them with exact PDF Page N citations.',
+        'Importez vos notices PDF, résumez-les et interrogez-les avec indication exacte des numéros de page (Page N).',
+        'ارفع نشرات PDF الدوائية واطرح أسئلة عليها مع تحديد أرقام الصفحات بدقة.'
       ),
-      link: '/upload',
+      to: '/documents',
     },
     {
-      icon: GitCompare,
-      title: t('Clinical Medication Comparison', 'Comparaison Médicamenteuse', 'مقارنة الأدوية والتفاعلات'),
+      icon: Settings,
+      title: t('Ollama Runtime & RAG Evaluation', 'Configuration Ollama & Évaluation RAG', 'إعدادات Ollama وتقييم RAG'),
       desc: t(
-        'Compare up to 3 medications side-by-side across indications, contraindications, adverse effects, and cross-interaction alerts.',
-        'Comparez indications, contre-indications, effets indésirables et alertes d’interactions croisées.',
-        'قارن بين الأدوية جنباً إلى جنب من حيث دواعي وموانع الاستعمال والأعراض الجانبية والتفاعلات.'
+        'Inspect Llama 3 / pgvector status, trigger live OpenFDA ingestion, and measure Recall@K, MRR, Faithfulness & Relevance.',
+        'Supervisez Ollama Llama 3 / pgvector, lancez l’ingestion OpenFDA et mesurez Recall@K, MRR, Faithfulness & Pertinence.',
+        'متابعة حالة Ollama Llama 3 وقياس مؤشرات Recall@K وMRR والموثوقية.'
       ),
-      link: '/compare',
+      to: '/settings',
     },
-    {
-      icon: FileSearch,
-      title: t('Automated Leaflet Summarization', 'Synthèse Clinique Structurée', 'تلخيص سريري منظم للوثائق'),
-      desc: t(
-        'Generate structured executive summaries and JSON entity extractions in English, French, or Arabic.',
-        'Générez des synthèses cliniques structurées en français, anglais ou arabe.',
-        'إنشاء ملخصات سريرية منظمة باللغات العربية والفرنسية والإنجليزية.'
-      ),
-      link: '/summarize',
-    },
-    {
-      icon: ShieldCheck,
-      title: t('Multi-Layer Medical Safety System', 'Système de Sécurité Médicale', 'نظام أمان طبي متعدد الطبقات'),
-      desc: t(
-        'Emergency triage, treatment-advice blocking, dangerous interaction alerts, and post-generation dosage grounding verification.',
-        'Détection d’urgence, blocage de prescription, alertes d’interactions et vérification stricte des dosages.',
-        'رصد حالات الطوارئ، منع الوصفات غير المصرح بها، التنبيه للتفاعلات الخطيرة والتحقق من الجرعات.'
-      ),
-      link: '/assistant',
-    },
-  ];
-
-  const authorities = [
-    { code: 'ANSM', region: 'France', desc: 'Agence Nationale de Sécurité du Médicament' },
-    { code: 'EMA', region: 'European Union', desc: 'European Medicines Agency (SmPC)' },
-    { code: 'FDA', region: 'United States', desc: 'U.S. Food & Drug Administration (SPL)' },
-    { code: 'WHO', region: 'Global', desc: 'World Health Organization Essential Medicines' },
-    { code: 'MOROCCO_MOH', region: 'Morocco', desc: 'Ministère de la Santé — DMP Maroc' },
   ];
 
   return (
-    <div className="space-y-10 animate-fade-in">
-      {/* Hero Section */}
-      <section className="relative overflow-hidden rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-7 lg:p-12 shadow-sm">
-        <div className="absolute -top-24 -end-24 w-80 h-80 rounded-full bg-gradient-to-br from-sky-400/20 to-teal-400/20 blur-3xl pointer-events-none" />
-        <div className="relative max-w-3xl space-y-5">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-teal-300 text-xs font-semibold">
-            <Sparkles className="w-3.5 h-3.5" />
-            {t(
-              'Hybrid RAG Platform • PostgreSQL + pgvector • BM25 + Cross-Encoder Reranking',
-              'Plateforme RAG Hybride • PostgreSQL + pgvector • BM25 + Reranking',
-              'منصة الذكاء الاصطناعي الدوائي • البحث الهجين pgvector + BM25'
-            )}
+    <div className="space-y-6">
+      {/* Precision Hero Section */}
+      <section className="rounded-lg bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 p-6 sm:p-10">
+        <div className="max-w-3xl space-y-5">
+          <div className="inline-flex flex-wrap items-center gap-2 px-2.5 py-1 rounded-md bg-[#FAFAFA] dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 font-mono text-[11px] text-zinc-600 dark:text-zinc-300">
+            <span className="w-2 h-2 rounded-full bg-teal-500" />
+            <span className="font-semibold text-teal-700 dark:text-teal-400">
+              {medicineCount !== null
+                ? `${medicineCount} OpenFDA Labels Indexed`
+                : '200+ OpenFDA Labels'}
+            </span>
+            <span>·</span>
+            <span>PostgreSQL + pgvector</span>
+            <span>·</span>
+            <span>Ollama Llama 3</span>
           </div>
 
-          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
+          <h1 className="text-2xl sm:text-4xl font-bold text-zinc-950 dark:text-white tracking-tight leading-tight">
             {t(
-              'Trusted Pharmaceutical Intelligence, ',
-              'L’Intelligence Pharmaceutique Fiable, ',
-              'المعرفة الدوائية الموثوقة '
+              'MediRAG — AI Pharmaceutical Assistant & Verifiable RAG Platform',
+              'MediRAG — Assistant Pharmaceutique IA & Plateforme RAG Vérifiable',
+              'MediRAG — المساعد الدوائي الذكي ومنصة الاسترجاع المعزز (RAG)'
             )}
-            <span className="bg-gradient-to-r from-sky-600 to-teal-500 bg-clip-text text-transparent">
-              {t(
-                'Zero Medical Hallucinations.',
-                'Zéro Hallucination Médicale.',
-                'بدون أي اختلاق للمعلومات الطبية.'
-              )}
-            </span>
           </h1>
 
-          <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+          <p className="text-sm sm:text-base text-zinc-600 dark:text-zinc-400 leading-relaxed">
             {t(
-              'Search official medication monographs, upload PDF/DOCX/TXT pharmaceutical leaflets, compare treatments, and ask clinical questions in English, French, or Arabic—with traceable source citations on every answer.',
-              'Recherchez des monographies officielles, importez vos notices PDF/DOCX/TXT, comparez les médicaments et posez vos questions en français, anglais ou arabe avec sources vérifiables.',
-              'ابحث في النشرات الدوائية الرسمية، ارفع ملفات الأدوية، قارن بين العلاجات واطرح أسئلتك بالعربية أو الفرنسية أو الإنجليزية مع توثيق كامل للمصادر.'
+              'Grounded strictly in official U.S. OpenFDA drug monographs and user-uploaded pharmaceutical PDF leaflets. MediRAG combines hybrid vector + lexical retrieval, Cross-Encoder reranking, automatic FR/EN/AR language detection, and clinical safety guardrails.',
+              'Ancré exclusivement dans les monographies officielles américaines OpenFDA et vos notices PDF importées. MediRAG combine recherche hybride (vecteurs BGE-M3 + BM25), reranking Cross-Encoder, détection automatique FR/EN/AR et garde-fous médicaux stricts.',
+              'منصة ذكاء اصطناعي دوائية تعتمد حصرياً على نشرات OpenFDA الأمريكية الرسمية وملفات PDF المرفوعة، مع بحث هجين ودعم تلقائي للعربية والفرنسية والإنجليزية.'
             )}
           </p>
 
-          <div className="flex flex-wrap items-center gap-3 pt-2">
+          <div className="flex flex-wrap items-center gap-3 pt-1">
             <Link
-              to={user ? '/assistant' : '/auth'}
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-700 hover:to-teal-600 text-white font-semibold text-sm shadow-md shadow-sky-500/25 transition"
+              to="/dashboard"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-zinc-900 hover:bg-zinc-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs sm:text-sm font-semibold transition-colors"
             >
-              <Bot className="w-4 h-4" />
-              {t('Launch AI Assistant', 'Ouvrir l’Assistant IA', 'ابدأ مع المساعد الذكي')}
+              <LayoutDashboard className="w-4 h-4" />
+              <span>
+                {t('Open MediRAG Dashboard', 'Ouvrir le Tableau de Bord', 'فتح لوحة التحكم')}
+              </span>
               <ArrowRight className="w-4 h-4 rtl:rotate-180" />
             </Link>
 
             <Link
-              to="/medications"
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-semibold text-sm transition"
+              to="/chat"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-teal-600 hover:bg-teal-700 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-white text-xs sm:text-sm font-semibold transition-colors"
             >
-              <Pill className="w-4 h-4 text-sky-600 dark:text-teal-400" />
-              {t('Explore Medications', 'Explorer les Médicaments', 'تصفح الأدوية')}
+              <MessageSquare className="w-4 h-4" />
+              <span>
+                {t('Start Pharmaceutical Chat', 'Lancer le Chat Pharmaceutique', 'ابدأ المحادثة الدوائية')}
+              </span>
+            </Link>
+
+            <Link
+              to="/medicines"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md border border-zinc-200 dark:border-zinc-800 hover:border-teal-600 text-zinc-700 dark:text-zinc-200 text-xs sm:text-sm font-semibold transition-colors"
+            >
+              <Pill className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+              <span>
+                {t('Browse OpenFDA Medicines', 'Explorer les Médicaments', 'تصفح الأدوية')}
+              </span>
             </Link>
           </div>
         </div>
+      </section>
 
-        {/* RAG Pipeline Architecture Strip */}
-        <div className="mt-10 pt-7 border-t border-slate-200/80 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-4 gap-4">
-          {[
-            {
-              icon: FileUp,
-              step: '1. Ingestion',
-              detail: 'PDF / DOCX / TXT + Clinical Entity Parser',
-            },
-            {
-              icon: Database,
-              step: '2. Vector Store',
-              detail: 'Contextual Chunks + PostgreSQL pgvector',
-            },
-            {
-              icon: Globe2,
-              step: '3. Hybrid Retrieval',
-              detail: 'Cosine Vector + BM25 RRF + Reranker',
-            },
-            {
-              icon: BookOpenCheck,
-              step: '4. Safe Generation',
-              detail: 'Dosage Verifier + Inline [Source N] Citations',
-            },
-          ].map((stage, i) => {
-            const Icon = stage.icon;
+      {/* 6-Step RAG Architecture Pipeline */}
+      <section className="rounded-lg bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 p-6 space-y-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-widest text-teal-600 dark:text-teal-400">
+              {t('SYSTEM ARCHITECTURE', 'ARCHITECTURE DU SYSTÈME RAG', 'معمارية نظام RAG')}
+            </span>
+            <h2 className="text-base sm:text-lg font-bold text-zinc-900 dark:text-zinc-100 mt-0.5">
+              {t(
+                'End-to-End Retrieval-Augmented Generation Flow',
+                'Flux RAG de Bout en Bout : OpenFDA → pgvector → Ollama Llama 3',
+                'مسار الاسترجاع والتوليد من OpenFDA إلى Ollama Llama 3'
+              )}
+            </h2>
+          </div>
+          <span className="font-mono text-[11px] text-zinc-400" dir="ltr">
+            OpenFDA + PDF → Chunker → BGE-M3 → pgvector → Hybrid + Rerank → Llama 3
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          {ragFlow.map((item) => {
+            const Icon = item.icon;
             return (
               <div
-                key={i}
-                className="rounded-2xl bg-slate-50 dark:bg-slate-950/70 p-3.5 border border-slate-200/70 dark:border-slate-800"
+                key={item.step}
+                className="rounded-md bg-[#FAFAFA] dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-2"
               >
-                <div className="flex items-center gap-2 text-xs font-bold text-sky-700 dark:text-teal-300 mb-1">
-                  <Icon className="w-4 h-4" />
-                  {stage.step}
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-2 font-semibold text-xs text-zinc-900 dark:text-zinc-100">
+                    <Icon className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                    {item.title}
+                  </span>
+                  <span className="font-mono text-[11px] text-zinc-400">{item.step}</span>
                 </div>
-                <p className="text-xs text-slate-600 dark:text-slate-400">{stage.detail}</p>
+                <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                  {item.desc}
+                </p>
               </div>
             );
           })}
         </div>
       </section>
 
-      {/* Feature Grid */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <Activity className="w-5 h-5 text-teal-500" />
-            {t(
-              'Core Pharmaceutical AI Capabilities',
-              'Fonctionnalités Clés de la Plateforme',
-              'القدرات الأساسية للمنصة الدوائية'
-            )}
-          </h2>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {features.map((feat, idx) => {
-            const Icon = feat.icon;
-            return (
-              <Link
-                key={idx}
-                to={feat.link}
-                className="group rounded-2xl bg-white dark:bg-slate-900 p-5 border border-slate-200 dark:border-slate-800 hover:border-sky-400 dark:hover:border-teal-500 shadow-xs hover:shadow-md transition flex flex-col justify-between"
-              >
-                <div>
-                  <div className="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-teal-400 flex items-center justify-center mb-3.5 group-hover:scale-105 transition">
-                    <Icon className="w-5 h-5" />
-                  </div>
-                  <h3 className="font-bold text-base text-slate-900 dark:text-white mb-1.5">
-                    {feat.title}
-                  </h3>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                    {feat.desc}
-                  </p>
-                </div>
-                <div className="mt-4 text-xs font-semibold text-sky-600 dark:text-teal-400 flex items-center gap-1">
-                  {t('Open Module', 'Accéder', 'فتح الوحدة')}
-                  <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180 group-hover:translate-x-1 transition" />
-                </div>
-              </Link>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Supported Regulatory Authorities */}
-      <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6">
-        <h2 className="text-base font-bold text-slate-900 dark:text-white mb-4">
-          {t(
-            'Recognized Pharmaceutical Reference Authorities',
-            'Autorités Pharmaceutiques de Référence Supportées',
-            'الهيئات والمراجع الدوائية الرسمية المدعومة'
-          )}
-        </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          {authorities.map((auth) => (
-            <div
-              key={auth.code}
-              className="rounded-xl p-3.5 bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800"
+      {/* Core Workspace Modules */}
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {capabilities.map((cap, idx) => {
+          const Icon = cap.icon;
+          return (
+            <Link
+              key={idx}
+              to={cap.to}
+              className="group rounded-lg bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 hover:border-teal-600 dark:hover:border-teal-500 p-5 flex flex-col justify-between gap-4 transition-colors"
             >
-              <div className="flex items-center justify-between mb-1">
-                <span className="font-extrabold text-xs text-sky-700 dark:text-teal-300">
-                  {auth.code}
-                </span>
-                <span className="text-[11px] text-slate-500">{auth.region}</span>
+              <div className="space-y-2">
+                <div className="w-8 h-8 rounded-md bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 text-teal-700 dark:text-teal-300 flex items-center justify-center">
+                  <Icon className="w-4 h-4" />
+                </div>
+                <h3 className="font-bold text-sm text-zinc-900 dark:text-zinc-100 group-hover:text-teal-600 dark:group-hover:text-teal-400 transition-colors">
+                  {cap.title}
+                </h3>
+                <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                  {cap.desc}
+                </p>
               </div>
-              <p className="text-xs text-slate-600 dark:text-slate-400">{auth.desc}</p>
-            </div>
-          ))}
-        </div>
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 dark:text-teal-400">
+                <span>{t('Open', 'Accéder', 'فتح')}</span>
+                <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
+              </span>
+            </Link>
+          );
+        })}
       </section>
     </div>
   );

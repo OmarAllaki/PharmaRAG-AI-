@@ -1,71 +1,83 @@
-import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Check, GitCompare, Loader2, Trash2 } from 'lucide-react';
-import { apiClient } from '../api/client';
-import { CitationList } from '../components/CitationList';
+import React, { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, AlertTriangle, Check, GitCompare, Loader2, Search, Trash2 } from 'lucide-react';
+import { CitationDrawer } from '../components/CitationDrawer';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
+import { MedicationPhoto } from '../components/MedicationPhoto';
 import { useApp } from '../context/AppContext';
+import { apiClient } from '../services/api';
 import type { Medication, MedicationCompareResponse } from '../types';
+import { formatSimpleGenericName, normalizeClinicalText } from '../utils/clinicalDomains';
+
+function isMissingCellValue(val?: string): boolean {
+  if (!val || !val.trim()) return true;
+  const n = val.trim().toLowerCase();
+  return (
+    n === '—' ||
+    n === '-' ||
+    n === 'n/a' ||
+    n.includes('not specified') ||
+    n.includes('not available') ||
+    n.includes('non spécifié') ||
+    n.includes('missing')
+  );
+}
 
 export const MedicationComparePage: React.FC = () => {
   const { compareIds, toggleCompareMedication, clearCompare, language, t } = useApp();
 
   const [allMeds, setAllMeds] = useState<Medication[]>([]);
+  const [pickerSearch, setPickerSearch] = useState<string>('');
   const [comparison, setComparison] = useState<MedicationCompareResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     apiClient
-      .searchMedications()
-      .then((meds) => {
-        setAllMeds(meds);
-      })
-      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load medications'));
+      .getMedicines({ limit: 300 })
+      .then(setAllMeds)
+      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load medicines'));
   }, []);
 
-  const runComparison = async () => {
-    if (compareIds.length < 2) {
-      setError('Please select 2 or 3 medications to compare.');
-      return;
-    }
-    setError(null);
-    setLoading(true);
-    try {
-      const res = await apiClient.compareMedications(compareIds, language);
-      setComparison(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Comparison failed');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    if (compareIds.length >= 2) {
-      runComparison();
+    if (compareIds.length === 2) {
+      setError(null);
+      setLoading(true);
+      apiClient
+        .compareMedications(compareIds, language)
+        .then(setComparison)
+        .catch((err) => setError(err instanceof Error ? err.message : 'Comparison failed'))
+        .finally(() => setLoading(false));
     } else {
       setComparison(null);
     }
   }, [compareIds, language]);
 
+  const selectedMeds = useMemo(
+    () => allMeds.filter((m) => compareIds.includes(m.id)),
+    [allMeds, compareIds]
+  );
+
+  const filteredPicker = useMemo(() => {
+    const q = normalizeClinicalText(pickerSearch.trim());
+    if (!q) return allMeds.slice(0, 60);
+    return allMeds
+      .filter((m) => normalizeClinicalText(`${m.brand_name} ${m.generic_name}`).includes(q))
+      .slice(0, 60);
+  }, [allMeds, pickerSearch]);
+
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-4">
+    <div className="space-y-5">
+      <section className="rounded-lg bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2.5">
-              <GitCompare className="w-6 h-6 text-sky-600 dark:text-teal-400" />
-              {t(
-                'Clinical Medication Comparison',
-                'Comparateur Clinique de Médicaments',
-                'مقارنة الأدوية والتفاعلات السريرية'
-              )}
+            <h1 className="text-xl font-bold text-zinc-900 dark:text-zinc-100">
+              {t('Compare 2 OpenFDA Medicines', 'Comparer 2 Médicaments OpenFDA', 'مقارنة دواءين من OpenFDA')}
             </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            <p className="text-xs text-zinc-500 mt-0.5">
               {t(
-                'Select 2 to 3 medications to compare active ingredients, indications, contraindications, adverse effects, warnings, and cross-interactions.',
-                'Sélectionnez 2 à 3 médicaments pour comparer substances actives, indications, contre-indications, effets indésirables et interactions.',
-                'اختر دواءين أو 3 أدوية لمقارنة المواد الفعالة ودواعي وموانع الاستعمال والأعراض الجانبية والتفاعلات.'
+                'Side-by-side comparison with automatic missing-field and interaction uncertainty alerts.',
+                'Comparaison côte à côte avec signalement des sections absentes du label US FDA.',
+                'مقارنة جنباً إلى جنب مع تنبيهات التفاعلات والحقول غير الموثقة.'
               )}
             </p>
           </div>
@@ -74,113 +86,154 @@ export const MedicationComparePage: React.FC = () => {
             <button
               type="button"
               onClick={clearCompare}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-rose-600 transition"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-800 text-xs font-semibold hover:text-red-600"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              {t('Clear Selection', 'Réinitialiser', 'مسح الاختيار')}
+              <span>{t('Reset', 'Réinitialiser', 'مسح')}</span>
             </button>
           )}
         </div>
 
-        {/* Medication Selector Chips */}
-        <div className="flex flex-wrap gap-2">
-          {allMeds.map((med) => {
+        <div className="relative max-w-sm">
+          <Search className="w-3.5 h-3.5 text-zinc-400 absolute start-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={pickerSearch}
+            onChange={(e) => setPickerSearch(e.target.value)}
+            placeholder={t('Filter medicines...', 'Filtrer les médicaments...', 'تصفية الأدوية...')}
+            className="w-full ps-8 pe-3 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-800 bg-[#FAFAFA] dark:bg-[#09090B] text-xs focus:outline-none focus:border-teal-600"
+          />
+        </div>
+
+        <div className="max-h-40 overflow-y-auto p-2 rounded-md border border-zinc-200 dark:border-zinc-800 bg-[#FAFAFA] dark:bg-[#09090B] flex flex-wrap gap-1.5">
+          {filteredPicker.map((med) => {
             const selected = compareIds.includes(med.id);
             return (
               <button
                 key={med.id}
                 type="button"
                 onClick={() => toggleCompareMedication(med.id)}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold border transition ${
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition-colors ${
                   selected
-                    ? 'bg-gradient-to-r from-sky-600 to-teal-500 text-white border-transparent shadow-xs'
-                    : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-sky-400'
+                    ? 'bg-teal-600 text-white border-teal-600'
+                    : 'bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800 hover:border-teal-600'
                 }`}
               >
-                {selected && <Check className="w-3.5 h-3.5" />}
+                {selected && <Check className="w-3 h-3" />}
                 <span>{med.brand_name}</span>
-                <span className="opacity-75 text-[11px]">({med.generic_name})</span>
               </button>
             );
           })}
         </div>
 
         {error && (
-          <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 p-3 text-xs text-rose-700">
+          <div className="rounded-md bg-red-50 border border-red-200 p-3 text-xs text-red-700">
             {error}
           </div>
         )}
-      </div>
+      </section>
 
       {loading && (
-        <div className="py-16 flex items-center justify-center gap-2 text-sm text-slate-500">
-          <Loader2 className="w-5 h-5 animate-spin text-sky-600" />
-          {t('Generating side-by-side comparison...', 'Comparaison en cours...', 'جاري إعداد المقارنة...')}
+        <div className="py-16 flex items-center justify-center gap-2 text-xs text-zinc-500">
+          <Loader2 className="w-4 h-4 animate-spin text-teal-600" />
+          <span>{t('Comparing OpenFDA labels...', 'Comparaison en cours...', 'جاري المقارنة...')}</span>
         </div>
       )}
 
       {!loading && compareIds.length < 2 && (
-        <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-12 text-center text-xs text-slate-500">
-          {t(
-            'Select at least 2 medications above to generate a side-by-side clinical comparison matrix.',
-            'Sélectionnez au moins 2 médicaments ci-dessus pour afficher le tableau comparatif.',
-            'يرجى اختيار دواءين على الأقل من القائمة أعلاه لعرض جدول المقارنة.'
-          )}
+        <div className="rounded-lg bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 p-12 text-center space-y-2">
+          <GitCompare className="w-6 h-6 mx-auto text-zinc-400" />
+          <p className="text-xs text-zinc-500">
+            {t(
+              `Select 2 medicines above (${compareIds.length}/2)`,
+              `Sélectionnez 2 médicaments ci-dessus (${compareIds.length}/2)`,
+              `اختر دواءين أعلاه (${compareIds.length}/2)`
+            )}
+          </p>
         </div>
       )}
 
       {comparison && !loading && (
-        <div className="space-y-6">
-          {/* Interaction Warning Banner */}
-          {comparison.interaction_alert && (
-            <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 p-4 flex items-start gap-3 text-xs text-amber-900 dark:text-amber-200">
-              <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-              <div>
-                <strong className="block font-bold mb-0.5">
-                  {t(
-                    'Documented High-Risk Cross-Interaction Alert',
-                    'Alerte d’Interaction Médicamenteuse Documentée',
-                    'تنبيه تفاعل دوائي خطير موثق'
-                  )}
-                </strong>
-                <span>{comparison.interaction_alert}</span>
-              </div>
+        <div className="space-y-4">
+          {selectedMeds.length === 2 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {selectedMeds.map((med) => (
+                <div
+                  key={med.id}
+                  className="rounded-lg bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 p-3 flex items-center gap-3"
+                >
+                  <div className="w-14 h-14 rounded overflow-hidden shrink-0 border border-zinc-200 dark:border-zinc-800">
+                    <MedicationPhoto
+                      medication={med}
+                      className="w-full h-full object-cover bg-zinc-50"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm text-zinc-900 dark:text-zinc-100 truncate">
+                      {med.brand_name}
+                    </p>
+                    <p className="text-xs text-teal-700 dark:text-teal-400 truncate">
+                      {formatSimpleGenericName(med)}
+                    </p>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
 
-          {/* Side-by-Side Comparison Matrix */}
-          <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
+          {comparison.interaction_alert && (
+            <div className="rounded-md bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 p-3.5 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <span>{comparison.interaction_alert}</span>
+            </div>
+          )}
+
+          <div className="rounded-lg bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-start">
                 <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
-                    <th className="py-3.5 px-4 font-bold text-slate-600 dark:text-slate-300 w-48 text-start">
-                      {t('Clinical Dimension', 'Critère Clinique', 'المحور السريري')}
+                  <tr className="bg-[#FAFAFA] dark:bg-[#09090B] border-b border-zinc-200 dark:border-zinc-800">
+                    <th className="py-3 px-4 font-bold text-zinc-700 dark:text-zinc-300 w-44 text-start">
+                      {t('Section', 'Rubrique', 'القسم')}
                     </th>
-                    {Object.keys(comparison.matrix[0]?.values || {}).map((medHeader) => (
+                    {Object.keys(comparison.matrix[0]?.values || {}).map((h) => (
                       <th
-                        key={medHeader}
-                        className="py-3.5 px-4 font-extrabold text-sky-700 dark:text-teal-300 text-start min-w-[240px]"
+                        key={h}
+                        className="py-3 px-4 font-bold text-teal-700 dark:text-teal-400 text-start min-w-[240px]"
                       >
-                        {medHeader}
+                        {h}
                       </th>
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
                   {comparison.matrix.map((row, idx) => (
-                    <tr key={idx} className="align-top hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                      <td className="py-3.5 px-4 font-bold text-slate-800 dark:text-slate-200 bg-slate-50/40 dark:bg-slate-950/30">
+                    <tr key={idx} className="align-top">
+                      <td className="py-3 px-4 font-semibold text-zinc-900 dark:text-zinc-100 bg-[#FAFAFA]/60 dark:bg-[#09090B]/60">
                         {row.dimension}
                       </td>
-                      {Object.entries(row.values).map(([medKey, val]) => (
-                        <td
-                          key={medKey}
-                          className="py-3.5 px-4 text-slate-600 dark:text-slate-300 leading-relaxed"
-                        >
-                          {val}
-                        </td>
-                      ))}
+                      {Object.entries(row.values).map(([k, val]) => {
+                        const missing = isMissingCellValue(val);
+                        return (
+                          <td
+                            key={k}
+                            className={`py-3 px-4 leading-relaxed ${
+                              missing
+                                ? 'bg-amber-50/40 dark:bg-amber-950/15'
+                                : 'text-zinc-600 dark:text-zinc-300'
+                            }`}
+                          >
+                            {missing ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100/70 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 text-[11px]">
+                                <AlertCircle className="w-3 h-3" />
+                                {t('Not in US FDA label', 'Absent du label FDA', 'غير مذكور في النشرة')}
+                              </span>
+                            ) : (
+                              <div className="max-h-40 overflow-y-auto pe-1">{val}</div>
+                            )}
+                          </td>
+                        );
+                      })}
                     </tr>
                   ))}
                 </tbody>
@@ -188,10 +241,9 @@ export const MedicationComparePage: React.FC = () => {
             </div>
           </div>
 
-          {/* Grounded AI Synthesis & Citations */}
-          <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-4">
+          <div className="rounded-lg bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 p-5 space-y-3">
             <MarkdownRenderer content={comparison.ai_clinical_synthesis} />
-            <CitationList citations={comparison.citations} />
+            <CitationDrawer citations={comparison.citations} />
           </div>
         </div>
       )}

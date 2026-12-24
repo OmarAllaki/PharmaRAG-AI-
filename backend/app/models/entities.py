@@ -1,4 +1,4 @@
-"""SQLAlchemy ORM entities supporting PostgreSQL + pgvector and local SQLite."""
+"""SQLAlchemy ORM entities for MediRAG supporting PostgreSQL + pgvector and local SQLite."""
 
 import json
 import uuid
@@ -78,24 +78,37 @@ class User(Base):
         "Conversation", back_populates="user", cascade="all, delete-orphan"
     )
     documents: Mapped[List["Document"]] = relationship("Document", back_populates="uploader")
+    uploaded_files: Mapped[List["UploadedFile"]] = relationship(
+        "UploadedFile", back_populates="user", cascade="all, delete-orphan"
+    )
 
 
 class Medication(Base):
     __tablename__ = "medications"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    openfda_set_id: Mapped[Optional[str]] = mapped_column(String(128), index=True, nullable=True, default=None)
+    openfda_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True, default=None)
     brand_name: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
     generic_name: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
     active_ingredients: Mapped[List[str]] = mapped_column(JSON, default=list, nullable=False)
     therapeutic_class: Mapped[str] = mapped_column(String(255), default="General Medicine")
     dosage_forms: Mapped[str] = mapped_column(String(255), default="Oral tablet / capsule")
+    purpose: Mapped[str] = mapped_column(Text, default="")
     indications: Mapped[str] = mapped_column(Text, default="")
     posology: Mapped[str] = mapped_column(Text, default="")
     contraindications: Mapped[str] = mapped_column(Text, default="")
     warnings_precautions: Mapped[str] = mapped_column(Text, default="")
     interactions: Mapped[str] = mapped_column(Text, default="")
     side_effects: Mapped[str] = mapped_column(Text, default="")
-    primary_source_authority: Mapped[str] = mapped_column(String(64), default="LEAFLET", index=True)
+    clinical_pharmacology: Mapped[str] = mapped_column(Text, default="")
+    pregnancy: Mapped[str] = mapped_column(Text, default="")
+    overdosage: Mapped[str] = mapped_column(Text, default="")
+    product_identifiers: Mapped[dict] = mapped_column(JSON, default=dict)
+    source_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True, default=None)
+    image_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True, default=None)
+    retrieved_at: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, default=None)
+    primary_source_authority: Mapped[str] = mapped_column(String(64), default="OPENFDA_US", index=True)
     language: Mapped[str] = mapped_column(String(8), default="en", index=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
@@ -112,7 +125,8 @@ class Document(Base):
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     file_type: Mapped[str] = mapped_column(String(16), nullable=False)
     title: Mapped[str] = mapped_column(String(512), nullable=False)
-    source_authority: Mapped[str] = mapped_column(String(64), default="LEAFLET", index=True)
+    kb_type: Mapped[str] = mapped_column(String(32), default="openfda", index=True, nullable=False)
+    source_authority: Mapped[str] = mapped_column(String(64), default="OPENFDA_US", index=True)
     source_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
     publication_date: Mapped[str] = mapped_column(String(32), default="2025-01-01")
     version: Mapped[str] = mapped_column(String(64), default="v1.0")
@@ -134,6 +148,12 @@ class Document(Base):
     uploader: Mapped[Optional["User"]] = relationship("User", back_populates="documents")
     chunks: Mapped[List["DocumentChunk"]] = relationship(
         "DocumentChunk", back_populates="document", cascade="all, delete-orphan"
+    )
+    uploaded_file_records: Mapped[List["UploadedFile"]] = relationship(
+        "UploadedFile", back_populates="document", cascade="all, delete-orphan"
+    )
+    source_metadata_records: Mapped[List["SourceMetadata"]] = relationship(
+        "SourceMetadata", back_populates="document", cascade="all, delete-orphan"
     )
 
 
@@ -158,6 +178,48 @@ class DocumentChunk(Base):
 
     document: Mapped["Document"] = relationship("Document", back_populates="chunks")
     medication: Mapped[Optional["Medication"]] = relationship("Medication", back_populates="chunks")
+
+
+class UploadedFile(Base):
+    """Tracks user/session-isolated PDF uploads for scoped RAG querying."""
+
+    __tablename__ = "uploaded_files"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    user_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True
+    )
+    session_id: Mapped[Optional[str]] = mapped_column(String(128), index=True, nullable=True)
+    document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("documents.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    file_size_bytes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    page_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    sha256_hash: Mapped[Optional[str]] = mapped_column(String(64), index=True, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    user: Mapped[Optional["User"]] = relationship("User", back_populates="uploaded_files")
+    document: Mapped["Document"] = relationship("Document", back_populates="uploaded_file_records")
+
+
+class SourceMetadata(Base):
+    """Stores provenance, original language, and US FDA / user upload regulatory jurisdiction per document."""
+
+    __tablename__ = "source_metadata"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("documents.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    source_name: Mapped[str] = mapped_column(String(64), default="OpenFDA", index=True, nullable=False)
+    source_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    original_language: Mapped[str] = mapped_column(String(8), default="en", nullable=False)
+    regulatory_jurisdiction: Mapped[str] = mapped_column(String(64), default="US_FDA", nullable=False)
+    retrieval_metadata: Mapped[dict] = mapped_column(JSON, default=dict)
+    ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    document: Mapped["Document"] = relationship("Document", back_populates="source_metadata_records")
 
 
 class Conversation(Base):

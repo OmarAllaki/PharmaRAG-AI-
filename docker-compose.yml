@@ -1,79 +1,85 @@
 services:
   postgres:
     image: pgvector/pgvector:pg16
-    container_name: pharmarag_postgres
+    container_name: medirag-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-pharmarag}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pharmarag_password}
-      POSTGRES_DB: ${POSTGRES_DB:-pharmarag_db}
+      POSTGRES_USER: ${POSTGRES_USER:-medirag}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-medirag_secure_2026}
+      POSTGRES_DB: ${POSTGRES_DB:-medirag_db}
     ports:
       - "5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - medirag_pgdata:/var/lib/postgresql/data
+      - ./docker/init-pgvector.sql:/docker-entrypoint-initdb.d/00-init-pgvector.sql:ro
+      - ./backend/migrations/001_medirag_schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pharmarag} -d ${POSTGRES_DB:-pharmarag_db}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-medirag} -d ${POSTGRES_DB:-medirag_db}"]
       interval: 5s
       timeout: 5s
       retries: 10
 
   redis:
     image: redis:7-alpine
-    container_name: pharmarag_redis
+    container_name: medirag-redis
     restart: unless-stopped
     ports:
       - "6379:6379"
     volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
+      - medirag_redisdata:/data
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: medirag-ollama
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - medirag_ollama:/root/.ollama
+    entrypoint: ["/bin/sh", "-c", "ollama serve & sleep 4 && ollama pull ${OLLAMA_MODEL:-llama3} || true; wait"]
 
   backend:
     build:
-      context: ./backend
+      context: .
       dockerfile: Dockerfile
-    container_name: pharmarag_backend
+    container_name: medirag-backend
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
       redis:
-        condition: service_healthy
+        condition: service_started
+      ollama:
+        condition: service_started
     environment:
-      APP_NAME: "PharmaRAG AI"
-      APP_ENV: ${APP_ENV:-production}
-      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-pharmarag}:${POSTGRES_PASSWORD:-pharmarag_password}@postgres:5432/${POSTGRES_DB:-pharmarag_db}
+      APP_NAME: MediRAG
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-medirag}:${POSTGRES_PASSWORD:-medirag_secure_2026}@postgres:5432/${POSTGRES_DB:-medirag_db}
       REDIS_URL: redis://redis:6379/0
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-CHANGE_ME_TO_A_SECURE_RANDOM_64_CHAR_HEX_KEY_IN_PRODUCTION}
-      INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-admin@pharmarag.ai}
-      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-PharmaAdmin2026!}
-      LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
-      LLM_MODEL_NAME: ${LLM_MODEL_NAME:-gpt-4o-mini}
+      LLM_PROVIDER: ollama
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3}
+      EMBEDDING_MODEL_NAME: ${EMBEDDING_MODEL_NAME:-BAAI/bge-m3}
+      RERANKER_MODEL_NAME: ${RERANKER_MODEL_NAME:-BAAI/bge-reranker-v2-m3}
       USE_LIGHTWEIGHT_EMBEDDINGS: ${USE_LIGHTWEIGHT_EMBEDDINGS:-false}
-      CORS_ORIGINS: http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-this-secret-in-production-medirag-2026}
     ports:
       - "8000:8000"
-    volumes:
-      - uploads_data:/app/uploads
 
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-      args:
-        VITE_API_BASE_URL: /api/v1
-    container_name: pharmarag_frontend
+    container_name: medirag-frontend
     restart: unless-stopped
     depends_on:
       - backend
+    environment:
+      VITE_API_BASE_URL: http://localhost:8000/api
     ports:
-      - "3000:80"
+      - "5173:80"
 
 volumes:
-  postgres_data:
-  redis_data:
-  uploads_data:
+  medirag_pgdata:
+  medirag_redisdata:
+  medirag_ollama:

@@ -1,9 +1,9 @@
-"""AI Assistant RAG Chat & Saved Conversation History endpoints."""
+"""MediRAG AI Pharmaceutical Chat (`POST /api/chat` & `/chat/ask`) & Conversation History endpoints."""
 
-from typing import List
+from typing import List, Optional, Tuple
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
-from app.api.deps import get_current_user
+from app.api.routes.session_auth import resolve_caller_context
 from app.core.database import get_db
 from app.models.entities import Conversation, User
 from app.rag.pipeline import execute_rag_chat
@@ -15,23 +15,31 @@ from app.schemas.payloads import (
     MessageResponse,
 )
 
-router = APIRouter(tags=["AI Assistant & Conversations"])
+router = APIRouter(tags=["AI Pharmaceutical Chat & Conversations"])
 
 
+@router.post("/chat", response_model=ChatAskResponse)
 @router.post("/chat/ask", response_model=ChatAskResponse)
-def ask_pharmarag_assistant(
+def ask_medirag_assistant(
     payload: ChatAskRequest,
-    current_user: User = Depends(get_current_user),
+    caller: Tuple[User, Optional[str], bool] = Depends(resolve_caller_context),
     db: Session = Depends(get_db),
 ) -> ChatAskResponse:
-    return execute_rag_chat(db=db, user_id=current_user.id, payload=payload)
+    current_user, session_id, _ = caller
+    return execute_rag_chat(
+        db=db,
+        user_id=current_user.id,
+        payload=payload,
+        session_id=session_id,
+    )
 
 
 @router.get("/conversations", response_model=List[ConversationSummaryResponse])
 def list_user_conversations(
-    current_user: User = Depends(get_current_user),
+    caller: Tuple[User, Optional[str], bool] = Depends(resolve_caller_context),
     db: Session = Depends(get_db),
 ) -> List[ConversationSummaryResponse]:
+    current_user, _, _ = caller
     conversations = (
         db.query(Conversation)
         .options(joinedload(Conversation.messages))
@@ -59,9 +67,10 @@ def list_user_conversations(
 @router.get("/conversations/{conversation_id}", response_model=ConversationDetailResponse)
 def get_conversation_detail(
     conversation_id: str,
-    current_user: User = Depends(get_current_user),
+    caller: Tuple[User, Optional[str], bool] = Depends(resolve_caller_context),
     db: Session = Depends(get_db),
 ) -> ConversationDetailResponse:
+    current_user, _, _ = caller
     conv = (
         db.query(Conversation)
         .options(joinedload(Conversation.messages))
@@ -83,9 +92,10 @@ def get_conversation_detail(
 @router.delete("/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_conversation(
     conversation_id: str,
-    current_user: User = Depends(get_current_user),
+    caller: Tuple[User, Optional[str], bool] = Depends(resolve_caller_context),
     db: Session = Depends(get_db),
 ) -> None:
+    current_user, _, _ = caller
     conv = (
         db.query(Conversation)
         .filter(Conversation.id == conversation_id, Conversation.user_id == current_user.id)
