@@ -97,17 +97,17 @@ GENERIC_CLINICAL_WORDS_NORM: Set[str] = {
 }
 
 HEADER_ONLY_LINE_RE = re.compile(
-    r"(?i)^(?:brand\s*name|nom\s*commercial|sp[ée]cialit[ée]|medication|"
-    r"generic\s*name|dci|inn|d[ée]nomination\s*commune|"
+    r"(?i)^(?:brand\s*name|nom\s*commercial|sp[ée]cialit[ée]|m[ée]dicament|medication|"
+    r"generic\s*name|dci|inn|d[ée]nomination\s*commune|principe\s*actif|"
     r"active\s*ingredients?|active\s*substances?|substances?\s*actives?|"
     r"atc\s*code|code\s*atc|classe\s*atc|openfda\s*set\s*id|openfda\s*spl\s*set\s*id|set\s*id|"
-    r"therapeutic\s*class|classe\s*th[ée]rapeutique|"
-    r"dosage\s*forms?|forme[s]?\s*pharmaceutique[s]?)\s*[:\-]"
+    r"therapeutic\s*class|classe\s*th[ée]rapeutique|cat[ée]gorie|"
+    r"dosage\s*forms?|forme[s]?(?:\s*pharmaceutique[s]?|\s*et\s*dosages?)?)\s*[:\-]"
 )
 
 MECHANISM_LINE_RE = re.compile(
     r"(?i)^(?:what\s*it\s*does(?:\s*/\s*mechanism)?|mechanism(?:\s*of\s*action|\s*summary)?|"
-    r"m[ée]canisme(?:\s*d'action)?|r[ôo]le\s*th[ée]rapeutique|mode\s*d'action|purpose)\s*[:\-]"
+    r"m[ée]canisme(?:\s*d'action)?|r[ôo]le\s*th[ée]rapeutique|mode\s*d'action|purpose|en\s*bref|pr[ée]sentation|r[ée]sum[ée])\s*[:\-]"
 )
 
 
@@ -143,7 +143,7 @@ def _section_diversity_bucket(section_title: str, has_body_beyond_mechanism: boo
         return "side_effects"
     if "interaction" in lowered:
         return "interactions"
-    if "warning" in lowered or "precaution" in lowered or "garde" in lowered:
+    if "warning" in lowered or "precaution" in lowered or "précaution" in lowered or "garde" in lowered:
         return "warnings"
     if "indication" in lowered and has_body_beyond_mechanism:
         return "indications"
@@ -154,67 +154,65 @@ SECTION_BOOST_MAP = [
     (
         [
             "pregnancy", "pregnant", "lactation", "breastfeeding", "breast-feeding", "nursing",
-            "trimester", "fetal", "grossesse", "enceinte", "allaitement", "7amla", "hamla", "الحمل", "الرضاعة", "حامل",
+            "trimester", "fetal", "grossesse", "enceinte", "femme enceinte", "allaitement", "allaiter", "7amla", "hamla",
         ],
-        ["Pregnancy"],
+        ["Grossesse", "Pregnancy"],
     ),
     (
         [
             "overdosage", "overdose", "toxic dose", "poisoning", "antidote",
-            "surdosage", "dose toxique", "intoxication", "جرعة زائدة", "فرط الجرعة",
+            "surdosage", "dose toxique", "intoxication", "trop pris",
         ],
-        ["Overdosage"],
+        ["Surdosage", "Overdosage"],
     ),
     (
         [
             "clinical pharmacology", "pharmacology", "pharmacokinetics", "mechanism of action",
-            "pharmacologie", "mécanisme d'action", "mecanisme d'action", "آلية العمل",
+            "pharmacologie", "mécanisme d'action", "mecanisme d'action",
         ],
-        ["Clinical Pharmacology", "General Overview"],
+        ["Pharmacologie", "Clinical Pharmacology", "Présentation", "General Overview"],
     ),
     (
         [
             "contraindication", "contre-indication", "contre indication", "not take", "do not use",
-            "ne jamais prendre", "interdit", "mamnou3", "memnou3", "موانع", "ممنوع",
+            "ne jamais prendre", "ne pas prendre", "ne pas utiliser", "interdit", "mamnou3", "memnou3",
         ],
-        ["Contraindications"],
+        ["Contre-indications", "Contraindications"],
     ),
     (
         [
             "side effect", "adverse", "indésirable", "indesirable", "secondaire",
-            "a3rad", "adarar", "adrar", "الأعراض", "الآثار", "أضرار",
+            "a3rad", "adarar", "adrar",
         ],
-        ["Side Effects", "Adverse Reactions"],
+        ["Effets indésirables", "Effets secondaires", "Side Effects", "Adverse Reactions"],
     ),
     (
         [
-            "dosage", "dose", "dosing", "posolog", "administration", "maximum daily", "how to take",
-            "directions", "comment prendre", "combien", "kifach kaytkhad", "ch7al", "chhal", "الجرعة",
+            "dosage", "dose", "dosing", "posolog", "administration", "maximum daily", "maximale",
+            "how to take", "comment prendre", "comment le prendre", "combien", "kifach kaytkhad", "ch7al", "chhal",
         ],
-        ["Posology & Dosage", "Dosage & Administration"],
+        ["Posologie", "Posology & Dosage", "Dosage & Administration"],
     ),
     (
         [
-            "precaution", "warning", "boxed", "précaution", "garde", "i7tiyatat", "7tiyatat",
-            "تحذيرات", "احتياطات",
+            "precaution", "warning", "boxed", "précaution", "precautions", "garde", "attention", "i7tiyatat", "7tiyatat",
         ],
-        ["Warnings & Precautions"],
+        ["Précautions", "Warnings & Precautions"],
     ),
     (
         [
-            "interaction", "interact", "combine", "mix", "associer", "mélanger", "melanger",
-            "compatible avec", "m3a dwa", "tkhlit", "تفاعل",
+            "interaction", "interact", "combine", "mix", "associer", "association", "mélanger", "melanger",
+            "compatible avec", "prendre avec", "m3a dwa", "tkhlit",
         ],
-        ["Drug Interactions"],
+        ["Interactions", "Drug Interactions"],
     ),
     (
         [
-            "used for", "indication", "purpose", "treat", "sert", "utilisé", "utilise",
+            "used for", "indication", "purpose", "treat", "sert", "à quoi sert", "a quoi sert", "utilisé", "utilise",
             "lach kayssla7", "lach kaysla7", "dialach", "dyalach", "chno tidir", "chno kaydir",
-            "c'est quoi", "c est quoi", "comment agit", "détails", "details",
-            "what does", "what is", "دواعي", "شنو كيدير", "لاش كيصلح", "ما هو",
+            "c'est quoi", "c est quoi", "comment agit", "détails", "details", "what does", "what is",
         ],
-        ["Indications", "Purpose", "General Overview", "General Information"],
+        ["Indications", "Présentation", "Purpose", "General Overview", "General Information"],
     ),
 ]
 

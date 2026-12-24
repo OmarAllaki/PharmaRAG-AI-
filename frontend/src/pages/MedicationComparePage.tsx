@@ -1,249 +1,192 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, AlertTriangle, Check, GitCompare, Loader2, Search, Trash2 } from 'lucide-react';
-import { CitationDrawer } from '../components/CitationDrawer';
-import { MarkdownRenderer } from '../components/MarkdownRenderer';
-import { MedicationPhoto } from '../components/MedicationPhoto';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { apiClient } from '../services/api';
 import type { Medication, MedicationCompareResponse } from '../types';
-import { formatSimpleGenericName, normalizeClinicalText } from '../utils/clinicalDomains';
-
-function isMissingCellValue(val?: string): boolean {
-  if (!val || !val.trim()) return true;
-  const n = val.trim().toLowerCase();
-  return (
-    n === '—' ||
-    n === '-' ||
-    n === 'n/a' ||
-    n.includes('not specified') ||
-    n.includes('not available') ||
-    n.includes('non spécifié') ||
-    n.includes('missing')
-  );
-}
+import { cleanPlainClinicalText, formatSimpleGenericName } from '../utils/clinicalDomains';
 
 export const MedicationComparePage: React.FC = () => {
-  const { compareIds, toggleCompareMedication, clearCompare, language, t } = useApp();
+  const { compareIds, setComparePair } = useApp();
 
   const [allMeds, setAllMeds] = useState<Medication[]>([]);
-  const [pickerSearch, setPickerSearch] = useState<string>('');
+  const [firstId, setFirstId] = useState<string>(compareIds[0] || '');
+  const [secondId, setSecondId] = useState<string>(compareIds[1] || '');
+
   const [comparison, setComparison] = useState<MedicationCompareResponse | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     apiClient
       .getMedicines({ limit: 300 })
-      .then(setAllMeds)
-      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load medicines'));
+      .then((meds) => {
+        setAllMeds(meds);
+        if (!firstId && meds.length >= 2) {
+          setFirstId(meds[0].id);
+          setSecondId(meds[1].id);
+          setComparePair(meds[0].id, meds[1].id);
+        }
+      })
+      .catch(() => setError('Impossible de charger la liste des médicaments.'));
   }, []);
 
   useEffect(() => {
-    if (compareIds.length === 2) {
+    if (firstId && secondId && firstId !== secondId) {
       setError(null);
       setLoading(true);
+      setComparePair(firstId, secondId);
       apiClient
-        .compareMedications(compareIds, language)
+        .compareMedications([firstId, secondId], 'fr')
         .then(setComparison)
-        .catch((err) => setError(err instanceof Error ? err.message : 'Comparison failed'))
+        .catch(() => setError('Impossible de comparer ces deux médicaments.'))
         .finally(() => setLoading(false));
     } else {
       setComparison(null);
     }
-  }, [compareIds, language]);
+  }, [firstId, secondId]);
 
-  const selectedMeds = useMemo(
-    () => allMeds.filter((m) => compareIds.includes(m.id)),
-    [allMeds, compareIds]
-  );
+  const firstMed = allMeds.find((m) => m.id === firstId);
+  const secondMed = allMeds.find((m) => m.id === secondId);
 
-  const filteredPicker = useMemo(() => {
-    const q = normalizeClinicalText(pickerSearch.trim());
-    if (!q) return allMeds.slice(0, 60);
-    return allMeds
-      .filter((m) => normalizeClinicalText(`${m.brand_name} ${m.generic_name}`).includes(q))
-      .slice(0, 60);
-  }, [allMeds, pickerSearch]);
+  const rows =
+    firstMed && secondMed
+      ? [
+          {
+            label: 'Principe actif',
+            a: formatSimpleGenericName(firstMed),
+            b: formatSimpleGenericName(secondMed),
+          },
+          {
+            label: 'À quoi ça sert',
+            a: (firstMed.purpose && firstMed.purpose.trim()) || cleanPlainClinicalText(firstMed.indications),
+            b: (secondMed.purpose && secondMed.purpose.trim()) || cleanPlainClinicalText(secondMed.indications),
+          },
+          {
+            label: 'Posologie habituelle',
+            a: firstMed.posology,
+            b: secondMed.posology,
+          },
+          {
+            label: 'Contre-indications',
+            a: firstMed.contraindications,
+            b: secondMed.contraindications,
+          },
+          {
+            label: 'Précautions et interactions',
+            a: [firstMed.warnings_precautions, firstMed.interactions].filter(Boolean).join('\n\n'),
+            b: [secondMed.warnings_precautions, secondMed.interactions].filter(Boolean).join('\n\n'),
+          },
+          {
+            label: 'Effets indésirables',
+            a: firstMed.side_effects,
+            b: secondMed.side_effects,
+          },
+        ]
+      : [];
 
   return (
-    <div className="space-y-5">
-      <section className="rounded-lg bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-bold text-zinc-900 dark:text-zinc-100">
-              {t('Compare 2 OpenFDA Medicines', 'Comparer 2 Médicaments OpenFDA', 'مقارنة دواءين من OpenFDA')}
-            </h1>
-            <p className="text-xs text-zinc-500 mt-0.5">
-              {t(
-                'Side-by-side comparison with automatic missing-field and interaction uncertainty alerts.',
-                'Comparaison côte à côte avec signalement des sections absentes du label US FDA.',
-                'مقارنة جنباً إلى جنب مع تنبيهات التفاعلات والحقول غير الموثقة.'
-              )}
-            </p>
-          </div>
+    <div className="max-w-4xl mx-auto px-5 py-8 space-y-6">
+      <div className="space-y-1.5">
+        <h1 className="text-2xl font-semibold text-neutral-900 tracking-tight">
+          Comparer deux médicaments
+        </h1>
+        <p className="text-sm text-neutral-600">
+          Sélectionnez deux médicaments pour comparer simplement leur rôle, leur posologie et leurs
+          précautions.
+        </p>
+      </div>
 
-          {compareIds.length > 0 && (
-            <button
-              type="button"
-              onClick={clearCompare}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-800 text-xs font-semibold hover:text-red-600"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>{t('Reset', 'Réinitialiser', 'مسح')}</span>
-            </button>
-          )}
+      {/* Simple 2-Dropdown Selector */}
+      <div className="bg-white border border-neutral-200 rounded-md p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label className="block text-xs font-medium text-neutral-600 mb-1.5">
+            Choisir un premier médicament
+          </label>
+          <select
+            value={firstId}
+            onChange={(e) => setFirstId(e.target.value)}
+            className="w-full px-3 py-2 rounded border border-neutral-300 bg-white text-sm text-neutral-900 focus:outline-none focus:border-neutral-900"
+          >
+            <option value="">Sélectionner...</option>
+            {allMeds.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.brand_name} ({formatSimpleGenericName(m)})
+              </option>
+            ))}
+          </select>
         </div>
 
-        <div className="relative max-w-sm">
-          <Search className="w-3.5 h-3.5 text-zinc-400 absolute start-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={pickerSearch}
-            onChange={(e) => setPickerSearch(e.target.value)}
-            placeholder={t('Filter medicines...', 'Filtrer les médicaments...', 'تصفية الأدوية...')}
-            className="w-full ps-8 pe-3 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-800 bg-[#FAFAFA] dark:bg-[#09090B] text-xs focus:outline-none focus:border-teal-600"
-          />
+        <div>
+          <label className="block text-xs font-medium text-neutral-600 mb-1.5">
+            Choisir un second médicament
+          </label>
+          <select
+            value={secondId}
+            onChange={(e) => setSecondId(e.target.value)}
+            className="w-full px-3 py-2 rounded border border-neutral-300 bg-white text-sm text-neutral-900 focus:outline-none focus:border-neutral-900"
+          >
+            <option value="">Sélectionner...</option>
+            {allMeds.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.brand_name} ({formatSimpleGenericName(m)})
+              </option>
+            ))}
+          </select>
         </div>
+      </div>
 
-        <div className="max-h-40 overflow-y-auto p-2 rounded-md border border-zinc-200 dark:border-zinc-800 bg-[#FAFAFA] dark:bg-[#09090B] flex flex-wrap gap-1.5">
-          {filteredPicker.map((med) => {
-            const selected = compareIds.includes(med.id);
-            return (
-              <button
-                key={med.id}
-                type="button"
-                onClick={() => toggleCompareMedication(med.id)}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition-colors ${
-                  selected
-                    ? 'bg-teal-600 text-white border-teal-600'
-                    : 'bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800 hover:border-teal-600'
-                }`}
-              >
-                {selected && <Check className="w-3 h-3" />}
-                <span>{med.brand_name}</span>
-              </button>
-            );
-          })}
-        </div>
+      {firstId && secondId && firstId === secondId && (
+        <p className="text-xs text-neutral-500">
+          Veuillez choisir deux médicaments différents pour afficher le comparatif.
+        </p>
+      )}
 
-        {error && (
-          <div className="rounded-md bg-red-50 border border-red-200 p-3 text-xs text-red-700">
-            {error}
-          </div>
-        )}
-      </section>
-
-      {loading && (
-        <div className="py-16 flex items-center justify-center gap-2 text-xs text-zinc-500">
-          <Loader2 className="w-4 h-4 animate-spin text-teal-600" />
-          <span>{t('Comparing OpenFDA labels...', 'Comparaison en cours...', 'جاري المقارنة...')}</span>
+      {error && (
+        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800">
+          {error}
         </div>
       )}
 
-      {!loading && compareIds.length < 2 && (
-        <div className="rounded-lg bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 p-12 text-center space-y-2">
-          <GitCompare className="w-6 h-6 mx-auto text-zinc-400" />
-          <p className="text-xs text-zinc-500">
-            {t(
-              `Select 2 medicines above (${compareIds.length}/2)`,
-              `Sélectionnez 2 médicaments ci-dessus (${compareIds.length}/2)`,
-              `اختر دواءين أعلاه (${compareIds.length}/2)`
-            )}
-          </p>
+      {loading && <p className="text-sm text-neutral-500">Comparaison en cours...</p>}
+
+      {comparison?.interaction_alert && !loading && (
+        <div className="rounded-md border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-900 leading-relaxed">
+          <strong className="font-semibold">Point d’attention : </strong>
+          {comparison.interaction_alert}
         </div>
       )}
 
-      {comparison && !loading && (
-        <div className="space-y-4">
-          {selectedMeds.length === 2 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {selectedMeds.map((med) => (
-                <div
-                  key={med.id}
-                  className="rounded-lg bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 p-3 flex items-center gap-3"
-                >
-                  <div className="w-14 h-14 rounded overflow-hidden shrink-0 border border-zinc-200 dark:border-zinc-800">
-                    <MedicationPhoto
-                      medication={med}
-                      className="w-full h-full object-cover bg-zinc-50"
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="font-bold text-sm text-zinc-900 dark:text-zinc-100 truncate">
-                      {med.brand_name}
-                    </p>
-                    <p className="text-xs text-teal-700 dark:text-teal-400 truncate">
-                      {formatSimpleGenericName(med)}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {comparison.interaction_alert && (
-            <div className="rounded-md bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 p-3.5 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
-              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-              <span>{comparison.interaction_alert}</span>
-            </div>
-          )}
-
-          <div className="rounded-lg bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-start">
-                <thead>
-                  <tr className="bg-[#FAFAFA] dark:bg-[#09090B] border-b border-zinc-200 dark:border-zinc-800">
-                    <th className="py-3 px-4 font-bold text-zinc-700 dark:text-zinc-300 w-44 text-start">
-                      {t('Section', 'Rubrique', 'القسم')}
-                    </th>
-                    {Object.keys(comparison.matrix[0]?.values || {}).map((h) => (
-                      <th
-                        key={h}
-                        className="py-3 px-4 font-bold text-teal-700 dark:text-teal-400 text-start min-w-[240px]"
-                      >
-                        {h}
-                      </th>
-                    ))}
+      {/* Clean 2-Column French Comparison Table */}
+      {firstMed && secondMed && firstId !== secondId && (
+        <div className="bg-white border border-neutral-200 rounded-md overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left border-collapse">
+              <thead>
+                <tr className="border-b border-neutral-200 bg-[#FAF9F6]">
+                  <th className="py-3.5 px-4 font-medium text-neutral-500 w-44">Rubrique</th>
+                  <th className="py-3.5 px-4 font-semibold text-neutral-900 min-w-[240px]">
+                    {firstMed.brand_name}
+                  </th>
+                  <th className="py-3.5 px-4 font-semibold text-neutral-900 min-w-[240px]">
+                    {secondMed.brand_name}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-neutral-200 text-xs sm:text-sm">
+                {rows.map((row, idx) => (
+                  <tr key={idx} className="align-top">
+                    <td className="py-4 px-4 font-medium text-neutral-700 bg-[#FAF9F6]/60">
+                      {row.label}
+                    </td>
+                    <td className="py-4 px-4 text-neutral-700 leading-relaxed whitespace-pre-line">
+                      {row.a && row.a.trim() ? row.a : 'Non précisé dans la notice.'}
+                    </td>
+                    <td className="py-4 px-4 text-neutral-700 leading-relaxed whitespace-pre-line">
+                      {row.b && row.b.trim() ? row.b : 'Non précisé dans la notice.'}
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                  {comparison.matrix.map((row, idx) => (
-                    <tr key={idx} className="align-top">
-                      <td className="py-3 px-4 font-semibold text-zinc-900 dark:text-zinc-100 bg-[#FAFAFA]/60 dark:bg-[#09090B]/60">
-                        {row.dimension}
-                      </td>
-                      {Object.entries(row.values).map(([k, val]) => {
-                        const missing = isMissingCellValue(val);
-                        return (
-                          <td
-                            key={k}
-                            className={`py-3 px-4 leading-relaxed ${
-                              missing
-                                ? 'bg-amber-50/40 dark:bg-amber-950/15'
-                                : 'text-zinc-600 dark:text-zinc-300'
-                            }`}
-                          >
-                            {missing ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100/70 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 text-[11px]">
-                                <AlertCircle className="w-3 h-3" />
-                                {t('Not in US FDA label', 'Absent du label FDA', 'غير مذكور في النشرة')}
-                              </span>
-                            ) : (
-                              <div className="max-h-40 overflow-y-auto pe-1">{val}</div>
-                            )}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div className="rounded-lg bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 p-5 space-y-3">
-            <MarkdownRenderer content={comparison.ai_clinical_synthesis} />
-            <CitationDrawer citations={comparison.citations} />
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}

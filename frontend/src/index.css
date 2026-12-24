@@ -5,20 +5,11 @@
 @layer base {
   html {
     scroll-behavior: smooth;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   }
 
   body {
-    background-color: #FAFAFA;
-    color: #18181B;
+    background-color: #FAF9F6;
+    color: #171717;
   }
-
-  .dark body {
-    background-color: #09090B;
-    color: #F4F4F5;
-  }
-}
-
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
 }

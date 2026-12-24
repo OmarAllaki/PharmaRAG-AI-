@@ -1,210 +1,28 @@
-import type { Language, Medication } from '../types';
+import type { Medication } from '../types';
 
-export interface SimpleCategory {
-  id: 'ALL' | 'PAIN' | 'ANTIBIOTICS' | 'DIGESTION' | 'ALLERGY_ASTHMA' | 'CARDIO_METABOLIC' | 'OTHER';
-  labelFr: string;
-  labelEn: string;
-  labelAr: string;
-  badgeClass: string;
+export interface FrenchCategory {
+  id:
+    | 'ALL'
+    | 'PAIN'
+    | 'ANTIBIOTICS'
+    | 'DIGESTION'
+    | 'ALLERGY_ASTHMA'
+    | 'CARDIO'
+    | 'DIABETES'
+    | 'OTHER';
+  label: string;
 }
 
-export const SIMPLE_CATEGORIES: SimpleCategory[] = [
-  {
-    id: 'ALL',
-    labelFr: 'Tous',
-    labelEn: 'All',
-    labelAr: 'الكل',
-    badgeClass: 'bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700',
-  },
-  {
-    id: 'PAIN',
-    labelFr: 'Douleur & Fièvre',
-    labelEn: 'Pain & Fever',
-    labelAr: 'الألم والحمى',
-    badgeClass: 'bg-teal-50 text-teal-800 border-teal-200 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800',
-  },
-  {
-    id: 'ANTIBIOTICS',
-    labelFr: 'Antibiotiques',
-    labelEn: 'Antibiotics',
-    labelAr: 'المضادات الحيوية',
-    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800',
-  },
-  {
-    id: 'DIGESTION',
-    labelFr: 'Gastro & Digestion',
-    labelEn: 'GI & Digestion',
-    labelAr: 'الجهاز الهضمي',
-    badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800',
-  },
-  {
-    id: 'ALLERGY_ASTHMA',
-    labelFr: 'Allergie & Respiratoire',
-    labelEn: 'Allergy & Respiratory',
-    labelAr: 'الحساسية والتنفس',
-    badgeClass: 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800',
-  },
-  {
-    id: 'CARDIO_METABOLIC',
-    labelFr: 'Cardio & Métabolisme',
-    labelEn: 'Cardio & Metabolic',
-    labelAr: 'القلب والتمثيل الغذائي',
-    badgeClass: 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800',
-  },
-  {
-    id: 'OTHER',
-    labelFr: 'Autres spécialités',
-    labelEn: 'Other Specialties',
-    labelAr: 'تخصصات أخرى',
-    badgeClass: 'bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700',
-  },
+export const FRENCH_CATEGORIES: FrenchCategory[] = [
+  { id: 'ALL', label: 'Tous' },
+  { id: 'PAIN', label: 'Douleur et fièvre' },
+  { id: 'ANTIBIOTICS', label: 'Antibiotiques' },
+  { id: 'DIGESTION', label: 'Estomac et digestion' },
+  { id: 'ALLERGY_ASTHMA', label: 'Allergies et asthme' },
+  { id: 'CARDIO', label: 'Cœur et tension' },
+  { id: 'DIABETES', label: 'Diabète' },
+  { id: 'OTHER', label: 'Autres' },
 ];
-
-const CATEGORY_KEYWORDS: Record<
-  'PAIN' | 'ANTIBIOTICS' | 'DIGESTION' | 'ALLERGY_ASTHMA' | 'CARDIO_METABOLIC',
-  string[]
-> = {
-  PAIN: [
-    'antalg',
-    'analges',
-    'antipyr',
-    'anti-inflam',
-    'ains',
-    'nsaid',
-    'pain',
-    'fever',
-    'headache',
-    'arthritis',
-    'acetaminoph',
-    'paracetam',
-    'ibuprofen',
-    'naproxen',
-    'diclofenac',
-    'celecoxib',
-    'meloxicam',
-    'ketorolac',
-    'tramadol',
-    'aspirin',
-    'advil',
-    'tylenol',
-    'motrin',
-    'aleve',
-  ],
-  ANTIBIOTICS: [
-    'antibio',
-    'antibact',
-    'antimicrob',
-    'anti-infect',
-    'antiviral',
-    'antifungal',
-    'penicill',
-    'cephalospor',
-    'macrolid',
-    'fluoroquinolon',
-    'tetracycl',
-    'amoxicil',
-    'augmentin',
-    'azithromyc',
-    'ciproflox',
-    'levoflox',
-    'doxycyclin',
-    'cephalexin',
-    'clindamyc',
-    'metronidaz',
-    'sulfamethox',
-    'fluconazol',
-    'acyclovir',
-  ],
-  DIGESTION: [
-    'gastro',
-    'digest',
-    'proton pump',
-    'antacid',
-    'acid reducer',
-    'antidiarrh',
-    'antiemet',
-    'laxative',
-    'reflux',
-    'ulcer',
-    'heartburn',
-    'omeprazol',
-    'esomeprazol',
-    'pantoprazol',
-    'lansoprazol',
-    'famotidin',
-    'ranitidin',
-    'ondansetron',
-    'loperamid',
-    'bismuth',
-    'docusate',
-    'polyethylene glycol',
-  ],
-  ALLERGY_ASTHMA: [
-    'allerg',
-    'antihistamin',
-    'asthm',
-    'broncho',
-    'respir',
-    'nasal',
-    'cough',
-    'decongest',
-    'cortico',
-    'albuterol',
-    'salbutamol',
-    'fluticason',
-    'budesonid',
-    'montelukast',
-    'cetirizin',
-    'loratadin',
-    'fexofenadin',
-    'diphenhydramin',
-    'prednison',
-    'prednisolon',
-    'guaifenesin',
-    'dextromethorphan',
-  ],
-  CARDIO_METABOLIC: [
-    'cardio',
-    'hypertens',
-    'blood pressure',
-    'statin',
-    'cholesterol',
-    'lipid',
-    'anticoagul',
-    'antiplatel',
-    'diuret',
-    'beta-block',
-    'diabet',
-    'glycem',
-    'insulin',
-    'thyroid',
-    'atorvastat',
-    'rosuvastat',
-    'simvastat',
-    'amlodipin',
-    'lisinopril',
-    'losartan',
-    'valsartan',
-    'metoprolol',
-    'carvedilol',
-    'furosemid',
-    'hydrochlorothiazid',
-    'clopidogrel',
-    'apixaban',
-    'rivaroxaban',
-    'warfarin',
-    'metformin',
-    'empagliflozin',
-    'sitagliptin',
-    'glipizid',
-    'levothyrox',
-  ],
-};
-
-export function isArabicText(text?: string | null): boolean {
-  if (!text) return false;
-  return /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(text);
-}
 
 export function normalizeClinicalText(value: string): string {
   return (value || '')
@@ -213,36 +31,43 @@ export function normalizeClinicalText(value: string): string {
     .toLowerCase();
 }
 
-export function getMedicationCategory(med: Medication): SimpleCategory {
-  const haystack = normalizeClinicalText(
-    `${med.brand_name} ${med.generic_name} ${med.therapeutic_class} ${med.purpose || ''} ${(
-      med.active_ingredients || []
-    ).join(' ')}`
+export function getFrenchCategoryId(med: Medication): FrenchCategory['id'] {
+  const h = normalizeClinicalText(
+    `${med.therapeutic_class} ${med.brand_name} ${med.generic_name} ${med.purpose || ''}`
   );
-
-  for (const catId of [
-    'ANTIBIOTICS',
-    'DIGESTION',
-    'ALLERGY_ASTHMA',
-    'CARDIO_METABOLIC',
-    'PAIN',
-  ] as const) {
-    if (CATEGORY_KEYWORDS[catId].some((kw) => haystack.includes(kw))) {
-      return SIMPLE_CATEGORIES.find((c) => c.id === catId)!;
-    }
+  if (/antibio|antibact|infect|amoxicil|augmentin|clamoxyl|zithromax|ciprox|flagyl|orelox|rocephin|pyostacin|bactrim|monuril/.test(h)) {
+    return 'ANTIBIOTICS';
   }
-  return SIMPLE_CATEGORIES.find((c) => c.id === 'OTHER')!;
+  if (/estomac|digest|gastro|reflux|diarrh|spasfon|mopral|inexium|pantozol|gaviscon|smecta|imodium|motilium|tiorfan|omeprazol/.test(h)) {
+    return 'DIGESTION';
+  }
+  if (/allerg|asthm|respir|broncho|rhinit|ventolin|seretid|symbicort|celesten|solupred|aerius|zyrtec|claritin|salbutamol|cetirizin/.test(h)) {
+    return 'ALLERGY_ASTHMA';
+  }
+  if (/diabet|glycem|insulin|glucophag|diamicron|lantus|jardianc|januvia|metformin/.test(h)) {
+    return 'DIABETES';
+  }
+  if (/coeur|cardio|tension|hypertens|cholest|statin|anticoagul|antiagreg|tahor|crestor|amlor|tareg|cozaar|triatec|kardegic|plavix|sintrom|eliquis|xarelto|lasilix|cardensiel/.test(h)) {
+    return 'CARDIO';
+  }
+  if (/douleur|fievre|antalg|anti-inflam|ains|paracetam|ibuprofen|doliprane|efferalgan|dafalgan|advil|nurofen|voltaren|profenid|topalgic|acupan/.test(h)) {
+    return 'PAIN';
+  }
+  return 'OTHER';
 }
 
-export function matchesSimpleCategory(med: Medication, categoryId: string): boolean {
+export function getFrenchCategoryLabel(med: Medication): string {
+  const rawClass = (med.therapeutic_class || '').trim();
+  if (rawClass && !/fda|prescription|otc|medicine|label/i.test(rawClass)) {
+    return rawClass;
+  }
+  const catId = getFrenchCategoryId(med);
+  return FRENCH_CATEGORIES.find((c) => c.id === catId)?.label || 'Médicament';
+}
+
+export function matchesFrenchCategory(med: Medication, categoryId: string): boolean {
   if (!categoryId || categoryId === 'ALL') return true;
-  return getMedicationCategory(med).id === categoryId;
-}
-
-export function getCategoryLabel(cat: SimpleCategory, lang: Language): string {
-  if (lang === 'fr') return cat.labelFr;
-  if (lang === 'ar') return cat.labelAr;
-  return cat.labelEn;
+  return getFrenchCategoryId(med) === categoryId;
 }
 
 export function formatSimpleGenericName(med: Medication): string {
@@ -256,36 +81,58 @@ export function formatActiveIngredients(ingredients?: string[]): string {
   const keptNorms: string[] = [];
   const unique: string[] = [];
   for (const raw of ingredients) {
-    const trimmed = (raw || '').trim();
+    const trimmed = (raw || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
     if (!trimmed) continue;
     const norm = normalizeClinicalText(trimmed);
-    const isDuplicateOrCognate = keptNorms.some(
-      (existing) =>
-        existing === norm ||
-        (existing.length >= 6 &&
+    const isDup = keptNorms.some(
+      (ex) =>
+        ex === norm ||
+        (ex.length >= 6 &&
           norm.length >= 6 &&
-          Math.abs(existing.length - norm.length) <= 2 &&
-          (existing.startsWith(norm) || norm.startsWith(existing)))
+          Math.abs(ex.length - norm.length) <= 2 &&
+          (ex.startsWith(norm) || norm.startsWith(ex)))
     );
-    if (!isDuplicateOrCognate) {
+    if (!isDup) {
       keptNorms.push(norm);
       unique.push(trimmed);
     }
   }
-  return unique.join(' · ');
+  return unique.join(' / ');
 }
 
 export function cleanPlainClinicalText(text?: string): string {
   if (!text) return '';
   return text
+    .replace(/\[Source\s+\d+\]/gi, '')
     .replace(/^ATC\s*Code\s*:\s*[A-Z0-9]+\s*[—\-·.]?\s*/gim, '')
-    .replace(/What it does\s*\/\s*Mechanism\s*:\s*/gi, '')
-    .replace(/Rôle thérapeutique\s*:\s*/gi, '')
     .trim();
 }
 
-export function slugifyBrandName(brandName: string): string {
-  return normalizeClinicalText(brandName)
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+export function cleanNoticeTitle(title?: string): string {
+  if (!title) return 'Notice du médicament';
+  return title
+    .replace(/\s*[—\-|]\s*(Official\s*)?(US\s*)?(OpenFDA|FDA|SPL).*$/i, '')
+    .replace(/\s*\(OpenFDA.*\)$/i, '')
+    .trim();
+}
+
+export function translateSectionToFrench(section?: string): string {
+  if (!section) return 'Extrait de la notice';
+  const map: Record<string, string> = {
+    'General Overview': 'Présentation',
+    Purpose: 'À quoi ça sert',
+    Indications: 'Indications',
+    'Indications & Usage': 'Indications',
+    'Posology & Dosage': 'Posologie',
+    'Dosage & Administration': 'Posologie',
+    Contraindications: 'Contre-indications',
+    'Warnings & Precautions': 'Précautions',
+    'Side Effects': 'Effets indésirables',
+    'Adverse Reactions': 'Effets indésirables',
+    'Drug Interactions': 'Interactions',
+    'Clinical Pharmacology': 'Mode d’action',
+    Pregnancy: 'Grossesse et allaitement',
+    Overdosage: 'Surdosage',
+  };
+  return map[section.trim()] || section.trim();
 }

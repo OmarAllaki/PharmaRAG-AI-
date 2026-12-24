@@ -250,8 +250,8 @@ def execute_rag_chat(
     """
     started = time.perf_counter()
 
-    # Automatic multilingual detection (FR / EN / AR) from question text, falling back to payload.language or 'fr'
-    detected_lang = detect_query_language(payload.question, fallback=payload.language or "fr")
+    # Réponse systématiquement en français simple et naturel
+    detected_lang = "fr"
 
     conversation: Optional[Conversation] = None
     if payload.conversation_id:
@@ -293,7 +293,7 @@ def execute_rag_chat(
             SafetyFlag(
                 code="INSUFFICIENT_EVIDENCE",
                 severity="info",
-                message="Out-of-domain non-pharmaceutical question refused; MediRAG never generates ungrounded general-knowledge answers.",
+                message="Cette question ne porte pas sur un médicament ou une notice disponible.",
             )
         ]
         latency_ms = round((time.perf_counter() - started) * 1000.0, 2)
@@ -359,7 +359,7 @@ def execute_rag_chat(
             retrieval_mode=payload.retrieval_mode,
             citations=[],
             safety_flags=safety_flags,
-            missing_information_notice="Out-of-domain non-pharmaceutical query.",
+            missing_information_notice="Question hors du domaine des médicaments.",
             follow_up_suggestions=FOLLOW_UP_TEMPLATES.get(detected_lang, FOLLOW_UP_TEMPLATES["en"]),
             pipeline_trace=pipeline_trace,
             disclaimer=get_disclaimer(detected_lang),
@@ -436,9 +436,9 @@ def execute_rag_chat(
             )
             citations = []
             missing_notice = (
-                "No documented interaction record was found in the selected knowledge base; missing documentation does NOT confirm absence of clinical risk."
+                "Aucune interaction précise n'est documentée pour cette association dans les notices consultées ; demandez toujours l'avis d'un pharmacien."
                 if interaction_query
-                else "No indexed pharmaceutical documents in the selected knowledge base satisfied the reliability threshold."
+                else "Aucune notice disponible ne permet de répondre de façon fiable à cette question."
             )
             follow_ups = FOLLOW_UP_TEMPLATES.get(detected_lang, FOLLOW_UP_TEMPLATES["en"])
             generation_mode = "insufficient_evidence_guardrail"
@@ -494,7 +494,7 @@ def execute_rag_chat(
             SafetyFlag(
                 code="INSUFFICIENT_EVIDENCE",
                 severity="info",
-                message="Sources in selected knowledge base are insufficient to answer reliably; hallucination prevented.",
+                message="Information non trouvée dans les notices disponibles.",
             )
         )
 
@@ -585,9 +585,9 @@ def execute_rag_chat(
 def summarize_pharmaceutical_document(
     db: Session,
     document: Document,
-    language: Literal["en", "fr", "ar"] = "en",
+    language: Literal["en", "fr", "ar"] = "fr",
 ) -> DocumentSummaryResponse:
-    """Produce a grounded clinical summary and structured extraction with page-level citations from an indexed document."""
+    """Produit un résumé simple et lisible en français à partir d'un document ou d'une notice PDF."""
     extracted = extract_structured_medication_info(document.raw_text, fallback_title=document.title)
     sections = segment_into_clinical_sections(document.raw_text)
 
@@ -599,7 +599,7 @@ def summarize_pharmaceutical_document(
         .all()
     )
 
-    orig_lang = str((document.extracted_metadata or {}).get("original_language") or document.language or "en")
+    orig_lang = str((document.extracted_metadata or {}).get("original_language") or document.language or "fr")
     citations = [
         SourceCitation(
             chunk_id=ch.id,
@@ -620,34 +620,26 @@ def summarize_pharmaceutical_document(
         for ch in chunks
     ]
 
-    labels: Dict[str, Tuple[str, str, str, str]] = {
-        "en": ("Clinical Document Summary", "Active Ingredients", "Documented Dosages", "Source Origin"),
-        "fr": ("Synthèse Documentaire Clinique", "Substances Actives", "Dosages Documentés", "Origine Officielle"),
-        "ar": ("ملخص الوثيقة الدوائية", "المواد الفعالة", "الجرعات الموثقة", "المصدر الرسمي"),
-    }
-    h_title, h_ing, h_dos, h_src = labels.get(language, labels["en"])
-
-    ing_str = ", ".join(extracted.active_ingredients) if extracted.active_ingredients else "Not specified"
-    dos_str = ", ".join(extracted.dosages) if extracted.dosages else "See full posology section"
-    kb_badge = getattr(document, "kb_type", "openfda")
+    ing_str = ", ".join(extracted.active_ingredients) if extracted.active_ingredients else "Non précisé"
+    dos_str = ", ".join(extracted.dosages) if extracted.dosages else "Voir la rubrique posologie du document"
     page_cnt = (document.extracted_metadata or {}).get("page_count") or max((ch.page_number for ch in chunks), default=1)
 
     exec_lines = [
-        f"### {h_title}: {document.title}",
-        f"- **{h_src}**: `{document.source_authority}` | KB `{kb_badge}` | Pages: `{page_cnt}` | Version `{document.version}` | Published `{document.publication_date}`",
-        f"- **{h_ing}**: {ing_str}",
-        f"- **{h_dos}**: {dos_str}",
+        f"**Résumé de la notice : {document.title}** ({page_cnt} page{'s' if int(page_cnt) > 1 else ''})",
+        "",
+        f"- **Substance active** : {ing_str}",
+        f"- **Dosages relevés** : {dos_str}",
     ]
     if extracted.purpose:
-        exec_lines.append(f"- **Purpose**: {extracted.purpose[:320]}")
+        exec_lines.append(f"- **Présentation** : {extracted.purpose[:320]}")
     if extracted.indications:
-        exec_lines.append(f"- **Indications**: {extracted.indications[:420]}")
+        exec_lines.append(f"- **À quoi ça sert** : {extracted.indications[:420]}")
     if extracted.contraindications:
-        exec_lines.append(f"- **Contraindications**: {extracted.contraindications[:420]}")
+        exec_lines.append(f"- **Quand ne pas l'utiliser** : {extracted.contraindications[:420]}")
     if extracted.warnings_precautions:
-        exec_lines.append(f"- **Warnings & Precautions**: {extracted.warnings_precautions[:420]}")
+        exec_lines.append(f"- **Précautions importantes** : {extracted.warnings_precautions[:420]}")
     if extracted.side_effects:
-        exec_lines.append(f"- **Adverse Reactions / Side Effects**: {extracted.side_effects[:420]}")
+        exec_lines.append(f"- **Effets indésirables possibles** : {extracted.side_effects[:420]}")
 
     executive_summary = "\n".join(exec_lines)
     document.summary_cache = executive_summary
@@ -659,10 +651,10 @@ def summarize_pharmaceutical_document(
         source_authority=document.source_authority,
         publication_date=document.publication_date,
         version=document.version,
-        language=language,
+        language="fr",
         executive_summary=executive_summary,
         structured_extraction=extracted,
         key_sections={k: v[:1200] for k, v in sections.items()},
         citations=citations,
-        disclaimer=get_disclaimer(language),
+        disclaimer=get_disclaimer("fr"),
     )

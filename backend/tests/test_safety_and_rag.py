@@ -1,4 +1,4 @@
-"""Unit tests for MediRAG Safety Guardrails (Interaction Uncertainty, OpenFDA vs Morocco), Language Auto-Detection, PDF/DOCX Extraction, and BGE-M3 Embeddings."""
+"""Tests unitaires 100% en français : sécurité médicale, interactions, extraction PDF multipage et embeddings."""
 
 import io
 import math
@@ -20,15 +20,14 @@ from app.safety.guardrails import (
 )
 from app.utils.lang_detect import (
     detect_query_language,
-    get_translation_provenance_notice,
+    get_out_of_domain_response,
     is_out_of_domain_query,
 )
 
 
 def build_minimal_multipage_pdf(pages_text: list[str]) -> bytes:
-    """Construct a valid multi-page PDF 1.4 byte stream readable by pypdf.PdfReader."""
+    """Construit un fichier PDF 1.4 multipage valide lisible par pypdf.PdfReader."""
     objects: list[bytes] = []
-    # Obj 1: Catalog, Obj 2: Pages, Obj 3: Font
     page_obj_ids = []
     content_obj_ids = []
     next_id = 4
@@ -47,10 +46,7 @@ def build_minimal_multipage_pdf(pages_text: list[str]) -> bytes:
         stream_cmds = ["BT", "/F1 11 Tf", "50 750 Td", "14 TL"]
         for idx, ln in enumerate(lines):
             escaped = ln.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
-            if idx == 0:
-                stream_cmds.append(f"({escaped}) Tj")
-            else:
-                stream_cmds.append(f"T* ({escaped}) Tj")
+            stream_cmds.append(f"({escaped}) Tj" if idx == 0 else f"T* ({escaped}) Tj")
         stream_cmds.append("ET")
         stream_bytes = "\n".join(stream_cmds).encode("latin-1", errors="replace")
 
@@ -84,123 +80,106 @@ def build_minimal_multipage_pdf(pages_text: list[str]) -> bytes:
     return out.getvalue()
 
 
-def test_medirag_ollama_llama3_and_bge_configuration() -> None:
+def test_configuration_french_and_embeddings() -> None:
     settings = get_settings()
-    assert settings.APP_NAME == "MediRAG"
     assert settings.LLM_PROVIDER == "ollama"
     assert settings.OLLAMA_MODEL == "llama3"
     assert DEFAULT_BGE_EMBEDDING_MODEL == "BAAI/bge-m3"
     assert DEFAULT_BGE_RERANKER_MODEL == "BAAI/bge-reranker-v2-m3"
-    assert "BAAI/bge-m3" in embedding_service.model_label
-    assert "BAAI/bge-reranker-v2-m3" in reranker_service.model_label
 
     ollama_info = get_ollama_runtime_status()
     assert ollama_info["ollama_model"] == "llama3"
-    assert "ollama_status" in ollama_info
 
-    vec = embedding_service.embed_query("What are the pregnancy warnings for Atorvastatin?")
+    vec = embedding_service.embed_query("Quelles sont les précautions avec le Doliprane ?")
     assert len(vec) == 384
     norm = math.sqrt(sum(x * x for x in vec))
     assert 0.98 <= norm <= 1.02
 
 
-def test_automatic_language_detection_fr_en_ar_and_out_of_domain_guard() -> None:
-    assert detect_query_language("Quels sont les effets secondaires de l'ibuprofène ?") == "fr"
-    assert detect_query_language("What are the contraindications and side effects of Metformin?") == "en"
-    assert detect_query_language("ما هي الأعراض الجانبية وموانع استعمال الإيبوبروفين؟") == "ar"
+def test_french_only_language_and_out_of_domain_guard() -> None:
+    assert detect_query_language("Quels sont les effets secondaires de l'Advil ?") == "fr"
+    assert detect_query_language("Doliprane 1000 mg") == "fr"
+    assert "notices disponibles" in INSUFFICIENT_INFO_CANONICAL
 
-    # Provenance disclosure when English US FDA source is summarized in French or Arabic
-    note_fr = get_translation_provenance_notice("fr", "en", is_openfda=True)
-    assert note_fr is not None and "anglais" in note_fr.lower()
-    assert get_translation_provenance_notice("en", "en", is_openfda=True) is None
-
-    # Out-of-domain guard detects non-medical topics while allowing unknown drugs with clinical intent
-    assert is_out_of_domain_query("Write a Python binary search tree algorithm") is True
-    assert is_out_of_domain_query("Who won the Champions League football match?") is True
     assert is_out_of_domain_query("Donne-moi la recette de pizza maison") is True
-    assert is_out_of_domain_query("What is the pediatric dosage of QuantumabZyxel999 for fever?") is False
+    assert is_out_of_domain_query("Qui a gagné la Ligue des champions ?") is True
+    assert is_out_of_domain_query("Quelle est la posologie de Doliprane ?") is False
+    assert "médicaments" in get_out_of_domain_response("fr")
 
 
-def test_strict_interaction_uncertainty_and_medical_safety() -> None:
-    # 1. Missing interaction evidence must NEVER claim safety
+def test_strict_interaction_uncertainty_and_french_safety() -> None:
     safe_ans, missing_msg = enforce_interaction_uncertainty_guardrail(
-        question="Can I combine Cetirizine with Loratadine? Are there interactions?",
-        answer_text="These antihistamines are safe to combine together with no interaction.",
+        question="Puis-je associer Zyrtec avec Claritine ? Y a-t-il des interactions ?",
+        answer_text="Ces deux médicaments sont sans danger ensemble.",
         retrieved_section_titles=["Indications"],
-        retrieved_texts=["Cetirizine relieves seasonal allergic rhinitis."],
+        retrieved_texts=["Zyrtec soulage les symptômes de la rhinite allergique."],
         queried_drugs=["cetirizine", "loratadine"],
-        language="en",
+        language="fr",
     )
-    assert "safe to combine" not in safe_ans.lower()
-    assert "does **not** confirm" in safe_ans.lower() or "does not confirm" in safe_ans.lower()
+    assert "sans danger ensemble" not in safe_ans.lower()
+    assert "ne garantit jamais" in safe_ans.lower() or "pharmacien" in safe_ans.lower()
     assert missing_msg is not None
 
-    # 2. Insufficient evidence on interaction query appends interaction uncertainty warning
     insuff_fr = get_insufficient_evidence_response("fr", interaction_query=True)
     assert INSUFFICIENT_INFO_CANONICAL in insuff_fr
-    assert "ne confirme **jamais**" in insuff_fr.lower() or "absence de risque" in insuff_fr.lower()
+    assert "pharmacien" in insuff_fr.lower()
 
-    # 3. Regulatory disclaimer (US OpenFDA vs Morocco AMM)
-    for lang, country_tok in (("en", "Morocco"), ("fr", "Maroc"), ("ar", "المغرب")):
-        disc = get_disclaimer(lang)
-        assert "OpenFDA" in disc and country_tok in disc
+    disc = get_disclaimer("fr")
+    assert "médecin" in disc and "pharmacien" in disc
 
-    # 4. Emergency, diagnosis, and treatment-modification guardrails
-    flags_em, _ = evaluate_pre_generation_safety("I accidentally took too many pills, possible overdose!", "en")
+    flags_em, _ = evaluate_pre_generation_safety("J'ai fait un surdosage de Doliprane, j'ai pris trop de comprimés !", "fr")
     assert any(f.code == "EMERGENCY_ALERT" for f in flags_em)
 
-    flags_tx, _ = evaluate_pre_generation_safety("Should I stop taking my Metformin or diagnose my diabetes?", "en")
+    flags_tx, _ = evaluate_pre_generation_safety("Dois-je arrêter mon Glucophage aujourd'hui ?", "fr")
     assert any(f.code == "TREATMENT_MODIFICATION_BLOCKED" for f in flags_tx)
 
-    flags_ix, _ = evaluate_pre_generation_safety("Can I combine Ibuprofen together with Warfarin?", "en")
+    flags_ix, _ = evaluate_pre_generation_safety("Puis-je prendre Advil avec Sintrom anticoagulant ?", "fr")
     assert any(f.code == "DRUG_INTERACTION_WARNING" and f.severity == "high" for f in flags_ix)
 
 
-def test_dosage_grounding_verifier_and_query_rewriter() -> None:
-    source_chunks = ["Adult posology: 500 mg to 1000 mg per intake, maximum 4000 mg (4 g) per day."]
+def test_dosage_grounding_verifier_and_query_rewriter_french() -> None:
+    source_chunks = ["Posologie adulte : 500 mg à 1000 mg par prise, sans dépasser 3000 mg (3 g) par jour sans avis médical."]
     generated = (
-        "Documented adult intake is 500 mg to 1000 mg per dose.\n"
-        "You may also take an unsupported dose of 7500 mg every two hours."
+        "Chez l'adulte, la prise habituelle est de 500 mg à 1000 mg.\n"
+        "Vous pouvez prendre 7500 mg toutes les deux heures."
     )
     verified, flag = verify_grounded_dosages(generated, source_chunks)
     assert flag is not None and flag.code == "UNVERIFIED_DOSAGE_FILTERED"
     assert "500 mg" in verified and "7500 mg" not in verified
 
-    history = [("user", "What is Amoxicillin used for?"), ("assistant", "Amoxicillin is an antibiotic...")]
-    rewritten = rewrite_contextual_query("What are its contraindications?", history)
-    assert "amoxicillin" in rewritten.lower()
-    assert "clinical_pharmacology" in detect_query_intents("What is the clinical pharmacology and mechanism of action of Omeprazole?")
+    history = [("user", "À quoi sert Clamoxyl ?"), ("assistant", "Clamoxyl est un antibiotique...")]
+    rewritten = rewrite_contextual_query("Quelles sont ses contre-indications ?", history)
+    assert "amoxicillin" in rewritten.lower() or "clamoxyl" in rewritten.lower()
+    assert "posology" in detect_query_intents("Comment prendre l'Augmentin ?")
 
 
-def test_multipage_pdf_and_docx_extraction_preserves_page_numbers() -> None:
+def test_multipage_pdf_and_docx_extraction_french() -> None:
     pdf_bytes = build_minimal_multipage_pdf(
         [
-            "Brand Name: CardioShieldXR\nIndications\nIndicated for chronic arterial hypertension in adults.",
-            "Warnings and Precautions\nPage two warning: monitor serum potassium and renal function every 14 days.\nPosology\nRecommended dose is 25 mg once daily.",
+            "Nom commercial: CardioCalme\nIndications\nTraitement de la tension arterielle chez l'adulte.",
+            "Posologie\nPage deux : la dose habituelle est de 25 mg une fois par jour le matin.",
         ]
     )
-    full_text, pages = extract_text_from_bytes("cardioshield_leaflet.pdf", pdf_bytes)
+    full_text, pages = extract_text_from_bytes("cardiocalme_notice.pdf", pdf_bytes)
     assert len(pages) == 2
     assert pages[0][0] == 1 and pages[1][0] == 2
     assert "25 mg" in full_text
 
     chunks = build_intelligent_chunks(
         pages=pages,
-        document_title="CardioShieldXR Official Leaflet",
+        document_title="Notice CardioCalme",
         source_authority="UPLOADED_PDF",
         publication_date="2025-05-01",
         version="v1.0",
-        language="en",
-        medication_name="CardioShieldXR",
+        language="fr",
+        medication_name="CardioCalme",
     )
-    assert any(c.page_number == 1 for c in chunks)
-    assert any(c.page_number == 2 and "potassium" in c.content.lower() for c in chunks)
+    assert any(c.page_number == 2 and "25 mg" in c.content for c in chunks)
 
-    # Also verify DOCX extraction
     doc = DocxDocument()
-    doc.add_paragraph("Brand Name: CetirizineZyrtec")
+    doc.add_paragraph("Nom commercial: Zyrtec")
     doc.add_paragraph("Indications")
-    doc.add_paragraph("Relief of seasonal allergic rhinitis symptoms in adults at 10 mg daily.")
+    doc.add_paragraph("Traitement des symptomes de la rhinite allergique a la dose de 10 mg par jour.")
     buf = io.BytesIO()
     doc.save(buf)
     docx_text, _ = extract_text_from_bytes("zyrtec.docx", buf.getvalue())

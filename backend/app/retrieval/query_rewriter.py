@@ -63,6 +63,48 @@ KNOWN_DRUG_ALIASES: Dict[str, List[str]] = {
     "tramadol": [
         "tramadol", "ultram", "topalgic", "contramal", "zamudol", "ixprim", "zaldiar", "ترامادول",
     ],
+    "nefopam": [
+        "nefopam", "néfopam", "acupan",
+    ],
+    "pristinamycin": [
+        "pristinamycine", "pristinamycin", "pyostacine",
+    ],
+    "cefpodoxime": [
+        "cefpodoxime", "orelox",
+    ],
+    "fosfomycin": [
+        "fosfomycine", "fosfomycin", "monuril", "monurol",
+    ],
+    "alginate_sodium": [
+        "gaviscon", "alginate de sodium", "bicarbonate de sodium",
+    ],
+    "diosmectite": [
+        "diosmectite", "smecta",
+    ],
+    "domperidone": [
+        "dompéridone", "domperidone", "motilium",
+    ],
+    "racecadotril": [
+        "racécadotril", "racecadotril", "tiorfan",
+    ],
+    "gliclazide": [
+        "gliclazide", "diamicron",
+    ],
+    "acenocoumarol": [
+        "acénocoumarol", "acenocoumarol", "sintrom",
+    ],
+    "fluticasone_salmeterol": [
+        "sérétide", "seretide", "salmétérol", "salmeterol",
+    ],
+    "betamethasone": [
+        "bétaméthasone", "betamethasone", "célestène", "celestene",
+    ],
+    "desloratadine": [
+        "desloratadine", "aerius",
+    ],
+    "bromazepam": [
+        "bromazépam", "bromazepam", "lexomil",
+    ],
     "cyclobenzaprine": [
         "cyclobenzaprine", "flexeril", "amrix", "سيكلوبنزابرين",
     ],

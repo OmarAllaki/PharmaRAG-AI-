@@ -287,85 +287,36 @@ def _compose_comparative_synthesis(
     missing_fields: Dict[str, List[str]],
     interaction_alert: Optional[str],
     duplication_alert: Optional[str],
-    language: str,
+    language: str = "fr",
 ) -> str:
-    lang = language if language in ("fr", "en", "ar") else "en"
-    names_joined = " vs ".join(f"**{m.brand_name}** (*{_clean_generic_display(m.generic_name)}*)" for m in meds)
-    not_spec = (
-        "Non spécifié dans le label US FDA officiel"
-        if lang == "fr"
-        else ("غير محدد في نشرة FDA الرسمية" if lang == "ar" else "Not specified in official US FDA label")
-    )
-
-    if lang == "fr":
-        lines = [
-            f"### Comparaison MediRAG OpenFDA : {names_joined}",
-            "",
-            "**En résumé :** Comparaison structurée établie exclusivement à partir des notices réglementaires US OpenFDA indexées :",
-        ]
-        if duplication_alert:
-            lines.extend(["", f"> **Alerte même principe actif** : {duplication_alert}"])
-        if interaction_alert:
-            lines.extend(["", f"> **Alerte d'interaction médicamenteuse** : {interaction_alert}"])
-
-        lines.extend(["", "#### 1. Indications & Usage"])
-        for m in meds:
-            ing = _dedup_display_ingredients(m.active_ingredients, m.generic_name)
-            lines.append(f"- **{m.brand_name}** (*{ing}*) : {_concise_clinical_excerpt(m.indications, 240, not_spec)}")
-
-        lines.extend(["", "#### 2. Contre-indications & Mises en garde"])
-        for m in meds:
-            ci = _concise_clinical_excerpt(m.contraindications or m.warnings_precautions, 220, not_spec)
-            lines.append(f"- **{m.brand_name}** : {ci}")
-
-        lines.extend(["", "#### 3. Grossesse (Pregnancy) & Surdosage (Overdosage)"])
-        for m in meds:
-            preg = _concise_clinical_excerpt(getattr(m, "pregnancy", ""), 180, not_spec)
-            over = _concise_clinical_excerpt(getattr(m, "overdosage", ""), 180, not_spec)
-            lines.append(f"- **{m.brand_name}** — *Grossesse* : {preg} | *Surdosage* : {over}")
-
-        any_missing = {k: v for k, v in missing_fields.items() if v}
-        if any_missing:
-            lines.extend(["", "#### Champs absents du label US FDA officiel"])
-            for med_label, fields in any_missing.items():
-                lines.append(f"- **{med_label}** : {', '.join(fields)} (*non renseigné dans le SPL FDA*).")
-
-        lines.extend(["", "*Les notices US OpenFDA (rédigées à l'origine en anglais) peuvent différer des AMM marocaines (DMP Maroc). Consultez un médecin ou pharmacien.*"])
-        return "\n".join(lines)
+    names_joined = " et ".join(f"**{m.brand_name}** ({_clean_generic_display(m.generic_name)})" for m in meds)
+    not_spec = "Non précisé dans la notice"
 
     lines = [
-        f"### Grounded OpenFDA Comparative Synthesis: {names_joined}",
-        "",
-        "**Summary:** Structured side-by-side comparison strictly derived from indexed official US OpenFDA drug labels:",
+        f"Comparaison entre {names_joined} d'après leurs notices :",
     ]
     if duplication_alert:
-        lines.extend(["", f"> **Therapeutic Duplication Warning**: {duplication_alert}"])
+        lines.extend(["", f"**Attention — Même substance active** : {duplication_alert}"])
     if interaction_alert:
-        lines.extend(["", f"> **Cross-Interaction Safety Alert**: {interaction_alert}"])
+        lines.extend(["", f"**Précaution d'association** : {interaction_alert}"])
 
-    lines.extend(["", "#### 1. Indications & Usage"])
+    lines.extend(["", "**À quoi ça sert**"])
     for m in meds:
         ing = _dedup_display_ingredients(m.active_ingredients, m.generic_name)
-        lines.append(f"- **{m.brand_name}** (*{ing}*): {_concise_clinical_excerpt(m.indications, 240, not_spec)}")
+        lines.append(f"- **{m.brand_name}** ({ing}) : {_concise_clinical_excerpt(m.indications, 240, not_spec)}")
 
-    lines.extend(["", "#### 2. Contraindications & Warnings"])
+    lines.extend(["", "**Quand ne pas l'utiliser et précautions**"])
     for m in meds:
         ci = _concise_clinical_excerpt(m.contraindications or m.warnings_precautions, 220, not_spec)
-        lines.append(f"- **{m.brand_name}**: {ci}")
+        lines.append(f"- **{m.brand_name}** : {ci}")
 
-    lines.extend(["", "#### 3. Pregnancy & Overdosage"])
+    lines.extend(["", "**Grossesse et effets indésirables**"])
     for m in meds:
+        se = _concise_clinical_excerpt(m.side_effects, 180, not_spec)
         preg = _concise_clinical_excerpt(getattr(m, "pregnancy", ""), 180, not_spec)
-        over = _concise_clinical_excerpt(getattr(m, "overdosage", ""), 180, not_spec)
-        lines.append(f"- **{m.brand_name}** — *Pregnancy*: {preg} | *Overdosage*: {over}")
+        lines.append(f"- **{m.brand_name}** — *Effets possibles* : {se} *Grossesse* : {preg}")
 
-    any_missing = {k: v for k, v in missing_fields.items() if v}
-    if any_missing:
-        lines.extend(["", "#### Unspecified / Missing OpenFDA Label Sections"])
-        for med_label, fields in any_missing.items():
-            lines.append(f"- **{med_label}**: {', '.join(fields)} (*not specified in official US FDA SPL*).")
-
-    lines.extend(["", "*US OpenFDA labeling may differ from Moroccan national marketing authorization (AMM / DMP). Always consult a physician or pharmacist.*"])
+    lines.extend(["", "*Informations issues des notices des médicaments — demandez toujours conseil à votre médecin ou à votre pharmacien.*"])
     return "\n".join(lines)
 
 
@@ -437,61 +388,20 @@ def compare_medications(
     med_by_id = {m.id: m for m in fetched_meds}
     meds = [med_by_id[mid] for mid in unique_ids if mid in med_by_id]
 
-    not_doc_label = {
-        "fr": "Non spécifié dans le label US FDA officiel",
-        "ar": "غير محدد في نشرة FDA الرسمية",
-        "en": "Not specified in official US FDA label",
-    }.get(payload.language, "Not specified in official US FDA label")
+    not_doc_label = "Non précisé dans la notice"
 
-    dim_specs = {
-        "en": [
-            ("Active Ingredients", lambda m: ", ".join(m.active_ingredients or []), False),
-            ("Purpose", lambda m: getattr(m, "purpose", ""), False),
-            ("Therapeutic Class", lambda m: m.therapeutic_class, False),
-            ("Indications & Usage", lambda m: m.indications, True),
-            ("Dosage & Administration", lambda m: m.posology, True),
-            ("Contraindications", lambda m: m.contraindications, True),
-            ("Warnings & Precautions", lambda m: m.warnings_precautions, True),
-            ("Adverse Reactions", lambda m: m.side_effects, True),
-            ("Drug Interactions", lambda m: m.interactions, True),
-            ("Clinical Pharmacology", lambda m: getattr(m, "clinical_pharmacology", ""), True),
-            ("Pregnancy", lambda m: getattr(m, "pregnancy", ""), True),
-            ("Overdosage", lambda m: getattr(m, "overdosage", ""), True),
-            ("OpenFDA Set ID / Authority", lambda m: f"{m.primary_source_authority} ({getattr(m, 'openfda_set_id', None) or 'N/A'})", False),
-        ],
-        "fr": [
-            ("Substances Actives", lambda m: ", ".join(m.active_ingredients or []), False),
-            ("Objet (Purpose)", lambda m: getattr(m, "purpose", ""), False),
-            ("Classe Thérapeutique", lambda m: m.therapeutic_class, False),
-            ("Indications & Usage", lambda m: m.indications, True),
-            ("Posologie & Administration", lambda m: m.posology, True),
-            ("Contre-indications", lambda m: m.contraindications, True),
-            ("Mises en Garde & Précautions", lambda m: m.warnings_precautions, True),
-            ("Effets Indésirables", lambda m: m.side_effects, True),
-            ("Interactions Médicamenteuses", lambda m: m.interactions, True),
-            ("Pharmacologie Clinique", lambda m: getattr(m, "clinical_pharmacology", ""), True),
-            ("Grossesse & Allaitement (Pregnancy)", lambda m: getattr(m, "pregnancy", ""), True),
-            ("Surdosage (Overdosage)", lambda m: getattr(m, "overdosage", ""), True),
-            ("Source & OpenFDA Set ID", lambda m: f"{m.primary_source_authority} ({getattr(m, 'openfda_set_id', None) or 'N/A'})", False),
-        ],
-        "ar": [
-            ("المواد الفعالة", lambda m: ", ".join(m.active_ingredients or []), False),
-            ("هدف الاستعمال", lambda m: getattr(m, "purpose", ""), False),
-            ("الفئة العلاجية", lambda m: m.therapeutic_class, False),
-            ("دواعي الاستعمال", lambda m: m.indications, True),
-            ("الجرعة وطريقة الاستعمال", lambda m: m.posology, True),
-            ("موانع الاستعمال", lambda m: m.contraindications, True),
-            ("التحذيرات والاحتياطات", lambda m: m.warnings_precautions, True),
-            ("الأعراض الجانبية", lambda m: m.side_effects, True),
-            ("التفاعلات الدوائية", lambda m: m.interactions, True),
-            ("الخصائص الدوائية", lambda m: getattr(m, "clinical_pharmacology", ""), True),
-            ("الحمل والرضاعة", lambda m: getattr(m, "pregnancy", ""), True),
-            ("فرط الجرعة", lambda m: getattr(m, "overdosage", ""), True),
-            ("المصدر ومعرف OpenFDA", lambda m: f"{m.primary_source_authority} ({getattr(m, 'openfda_set_id', None) or 'N/A'})", False),
-        ],
-    }
-
-    selected_dims = dim_specs.get(payload.language, dim_specs["en"])
+    selected_dims = [
+        ("Principe actif", lambda m: ", ".join(m.active_ingredients or []), False),
+        ("Catégorie", lambda m: m.therapeutic_class, False),
+        ("À quoi ça sert", lambda m: m.indications, True),
+        ("Posologie habituelle", lambda m: m.posology, True),
+        ("Contre-indications", lambda m: m.contraindications, True),
+        ("Précautions d'emploi", lambda m: m.warnings_precautions, True),
+        ("Interactions", lambda m: m.interactions, True),
+        ("Effets indésirables", lambda m: m.side_effects, True),
+        ("Grossesse et allaitement", lambda m: getattr(m, "pregnancy", ""), True),
+        ("En cas de surdosage", lambda m: getattr(m, "overdosage", ""), True),
+    ]
     matrix: List[ComparisonDimension] = []
     missing_fields: Dict[str, List[str]] = {
         f"{m.brand_name} ({m.generic_name})": [] for m in meds

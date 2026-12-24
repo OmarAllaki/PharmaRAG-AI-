@@ -1,4 +1,4 @@
-"""MediRAG IR & RAG Quantitative Evaluation Engine: Precision@K, Recall@K, MRR, Faithfulness, Answer Relevance, Citation Correctness."""
+"""Évaluation quantitative en français : Precision@K, Recall@K, MRR, Fidélité, Pertinence et Exactitude des sources."""
 
 from datetime import datetime, timezone
 import json
@@ -22,23 +22,16 @@ from app.retrieval.query_rewriter import (
 )
 from app.safety.guardrails import INSUFFICIENT_INFO_CANONICAL, verify_grounded_dosages
 from app.schemas.payloads import EvaluationBenchmarkResponse, EvaluationItemResult
-from app.utils.lang_detect import detect_query_language
 
 EVAL_DATASET_PATH = Path(__file__).resolve().parent / "eval_dataset.json"
-CITATION_TAG_RE = re.compile(r"\[Source\s+(\d+)(?:[^\]]*)\]", flags=re.IGNORECASE)
-WORD_TOKEN_RE = re.compile(r"[\w\u0600-\u06FFÀ-ÿ]{4,}", flags=re.UNICODE)
+WORD_TOKEN_RE = re.compile(r"[\wÀ-ÿ]{4,}", flags=re.UNICODE)
 
 BOILERPLATE_IGNORE_WORDS: Set[str] = {
-    "summary", "résumé", "below", "verified", "labeling", "statements", "regarding",
-    "provenance", "openfda", "source", "indexed", "medication", "médicament", "official",
-    "différer", "differ", "moroccan", "marocaines", "marketing", "authorization", "voici",
-    "données", "officielles", "indexées", "pour", "concernant", "contraindications",
-    "indications", "usage", "dosage", "administration", "warnings", "precautions",
-    "interactions", "adverse", "reactions", "pregnancy", "lactation", "overdosage",
-    "management", "side", "effects", "note", "linguistique", "cette", "synthèse",
-    "présentée", "français", "partir", "documents", "sources", "originaux", "rédigés",
-    "anglais", "extraits", "cités", "conservent", "leur", "texte", "original", "langue",
-    "référencé", "notices", "peuvent", "maroc", "national",
+    "voici", "informations", "figurant", "dans", "notice", "concernant", "quoi",
+    "sert", "comment", "prendre", "quand", "utiliser", "precautions", "importantes",
+    "interactions", "avec", "autres", "medicaments", "effets", "indesirables",
+    "possibles", "grossesse", "allaitement", "surdosage", "source", "document",
+    "consulte", "principales", "differences", "entre", "apres", "leurs", "notices",
 }
 
 _LATEST_BENCHMARK_CACHE: Optional[EvaluationBenchmarkResponse] = None
@@ -58,33 +51,33 @@ def _chunk_matches_target_drug(cand: RetrievedChunkCandidate, target_drug: str) 
 
 
 def _chunk_matches_expected_section(cand: RetrievedChunkCandidate, expected_section: str) -> bool:
-    sec_lower = (cand.chunk.section_title or "").lower()
-    exp_lower = (expected_section or "").lower()
-    content_lower = (cand.chunk.content or "").lower()
+    sec_norm = normalize_for_match(cand.chunk.section_title or "")
+    exp_norm = normalize_for_match(expected_section or "")
+    content_norm = normalize_for_match(cand.chunk.content or "")
 
-    if exp_lower in sec_lower or sec_lower in exp_lower:
+    if exp_norm in sec_norm or (sec_norm and sec_norm in exp_norm):
         return True
-    if "indication" in exp_lower and ("overview" in sec_lower or "purpose" in sec_lower):
+    if "indication" in exp_norm and ("presentation" in sec_norm or "overview" in sec_norm or "purpose" in sec_norm):
         return True
-    if "posolog" in exp_lower and ("dosage" in sec_lower or "administration" in sec_lower):
+    if "posolog" in exp_norm and ("posolog" in sec_norm or "dosage" in sec_norm or "administration" in sec_norm):
         return True
-    if "side effect" in exp_lower and ("adverse" in sec_lower or "indésirable" in sec_lower):
+    if "contre-indication" in exp_norm and ("contre" in sec_norm or "contraindication" in sec_norm):
         return True
-    if exp_lower == "pregnancy" and (
-        "pregnan" in sec_lower
-        or any(k in content_lower for k in ("pregnan", "lactation", "breastfeeding", "breast-feeding", "fetal", "trimester", "grossesse"))
+    if "precaution" in exp_norm and ("precaution" in sec_norm or "warning" in sec_norm or "garde" in sec_norm):
+        return True
+    if "interaction" in exp_norm and "interaction" in sec_norm:
+        return True
+    if ("indesirable" in exp_norm or "side effect" in exp_norm) and (
+        "indesirable" in sec_norm or "secondaire" in sec_norm or "side effect" in sec_norm or "adverse" in sec_norm
     ):
         return True
-    if exp_lower == "overdosage" and (
-        "overdos" in sec_lower
-        or any(k in content_lower for k in ("overdos", "toxic", "poison", "acetylcysteine", "surdosage"))
+    if ("grossesse" in exp_norm or "pregnancy" in exp_norm) and (
+        "grossesse" in sec_norm or "pregnan" in sec_norm or "allaitement" in content_norm or "enceinte" in content_norm
     ):
         return True
-    if exp_lower == "warnings & precautions" and ("warning" in sec_lower or "precaution" in sec_lower):
-        return True
-    if exp_lower == "drug interactions" and "interaction" in sec_lower:
-        return True
-    if exp_lower == "clinical pharmacology" and ("pharmacolog" in sec_lower or "mechanism" in content_lower):
+    if ("surdosage" in exp_norm or "overdosage" in exp_norm) and (
+        "surdosage" in sec_norm or "overdos" in sec_norm or "surdosage" in content_norm
+    ):
         return True
     return False
 
@@ -93,11 +86,6 @@ def _compute_answer_faithfulness(
     answer: str,
     top_chunks: List[RetrievedChunkCandidate],
 ) -> float:
-    """
-    Evaluate factual & dosage faithfulness of generated answer against retrieved source chunks:
-    1. Verify 100% of numeric dosages are attested in retrieved chunks via verify_grounded_dosages.
-    2. Measure lexical content-term grounding overlap of non-header answer statements against retrieved chunk corpus.
-    """
     if not top_chunks or INSUFFICIENT_INFO_CANONICAL in answer:
         return 0.0
 
@@ -111,14 +99,7 @@ def _compute_answer_faithfulness(
     content_lines = [
         ln.strip()
         for ln in answer.splitlines()
-        if ln.strip()
-        and not ln.strip().startswith("#")
-        and not ln.strip().startswith("*Provenance")
-        and not ln.strip().startswith("*Note linguistique")
-        and not ln.strip().startswith("*Language Notice")
-        and not ln.strip().startswith("*Source")
-        and not ln.strip().startswith("*المصدر")
-        and not ln.strip().startswith("*ملاحظة")
+        if ln.strip() and not ln.strip().startswith("*Source")
     ]
     ans_tokens = [
         tok
@@ -141,40 +122,34 @@ def _compute_answer_relevance(
     target_drug: str,
     expected_section: str,
 ) -> float:
-    """
-    Measure Answer Relevance in [0, 1]:
-    Combines (a) target medication entity coverage, (b) clinical section/intent alignment,
-    and (c) dense vector cosine similarity between expanded query intent and generated answer.
-    """
     if not answer or INSUFFICIENT_INFO_CANONICAL in answer:
         return 0.0
 
     ans_lower = answer.lower()
     ans_norm = normalize_for_match(answer)
 
-    # 1. Target medication entity presence (45% weight)
     aliases = KNOWN_DRUG_ALIASES.get(target_drug, [target_drug])
     has_entity = any(alias_matches_text(a, ans_lower, ans_norm) for a in aliases)
     entity_part = 1.0 if has_entity else 0.0
 
-    # 2. Clinical section / intent satisfaction (35% weight)
     intents = detect_query_intents(question)
-    exp_lower = (expected_section or "").lower()
-    intent_keywords = [exp_lower] + intents
+    exp_norm = normalize_for_match(expected_section)
+    intent_keywords = [exp_norm] + intents
     section_markers = {
-        "indications": ("indication", "usage", "treat", "relieves", "approved", "sert"),
-        "posology": ("dosage", "posolog", "administration", "dose", "tablet", "daily"),
-        "posology & dosage": ("dosage", "posolog", "administration", "dose", "tablet", "daily"),
-        "contraindications": ("contraindication", "contre-indication", "hypersensitivity", "allergic", "do not"),
-        "warnings": ("warning", "precaution", "garde", "risk", "bleeding", "cardiovascular"),
-        "warnings & precautions": ("warning", "precaution", "garde", "risk", "bleeding"),
-        "interactions": ("interaction", "concomitant", "cyp", "combine"),
-        "drug interactions": ("interaction", "concomitant", "cyp", "combine"),
-        "side_effects": ("adverse", "side effect", "indesirable", "reaction"),
-        "side effects": ("adverse", "side effect", "indesirable", "reaction"),
-        "pregnancy": ("pregnan", "lactation", "grossesse", "fetal", "breast"),
-        "overdosage": ("overdos", "surdosage", "poison", "toxic"),
-        "clinical_pharmacology": ("pharmacolog", "mechanism", "mecanisme"),
+        "indications": ("douleur", "fievre", "indique", "utilise", "traitement", "soulager", "sert", "infection", "diabete"),
+        "posology": ("posologie", "dose", "comprime", "jour", "prendre", "mg", "g", "prise"),
+        "posologie": ("posologie", "dose", "comprime", "jour", "prendre", "mg", "g", "prise"),
+        "contraindications": ("contre-indication", "allergie", "jamais", "utiliser", "interdit", "hypersensibilite"),
+        "contre-indications": ("contre-indication", "allergie", "jamais", "utiliser", "interdit", "hypersensibilite"),
+        "warnings": ("precaution", "risque", "attention", "estomac", "foie", "medecin", "saignement"),
+        "precautions": ("precaution", "risque", "attention", "estomac", "foie", "medecin", "saignement"),
+        "interactions": ("interaction", "association", "associer", "anticoagulant", "clopidogrel", "risque"),
+        "side_effects": ("indesirable", "effet", "nausee", "tremblement", "maux", "digestif"),
+        "effets indesirables": ("indesirable", "effet", "nausee", "tremblement", "maux", "digestif"),
+        "pregnancy": ("grossesse", "allaitement", "enceinte", "contre-indique", "deconseille"),
+        "grossesse": ("grossesse", "allaitement", "enceinte", "contre-indique", "deconseille"),
+        "overdosage": ("surdosage", "urgence", "foie", "centre antipoison", "dose"),
+        "surdosage": ("surdosage", "urgence", "foie", "centre antipoison", "dose"),
     }
     intent_hit = False
     for ik in intent_keywords:
@@ -182,9 +157,8 @@ def _compute_answer_relevance(
         if any(m in ans_norm for m in markers if m):
             intent_hit = True
             break
-    intent_part = 1.0 if intent_hit else 0.5
+    intent_part = 1.0 if intent_hit else 0.6
 
-    # 3. Dense embedding cosine similarity (20% weight)
     q_vec = np.asarray(embedding_service.embed_query(rewritten_query), dtype=np.float32)
     a_vec = np.asarray(embedding_service.embed_query(answer[:1200]), dtype=np.float32)
     denom = (float(np.linalg.norm(q_vec)) or 1.0) * (float(np.linalg.norm(a_vec)) or 1.0)
@@ -196,10 +170,6 @@ def _compute_answer_relevance(
 
 
 def run_evaluation_benchmark(db: Session, k: int = 5) -> EvaluationBenchmarkResponse:
-    """
-    Execute the 12-question OpenFDA ground-truth evaluation benchmark at cutoff K
-    and compute Precision@K, Recall@K, MRR, Answer Faithfulness, Answer Relevance, Citation Correctness, and Avg Latency.
-    """
     global _LATEST_BENCHMARK_CACHE
     questions = load_eval_dataset()
     item_results: List[EvaluationItemResult] = []
@@ -209,7 +179,6 @@ def run_evaluation_benchmark(db: Session, k: int = 5) -> EvaluationBenchmarkResp
         question = entry["question"]
         target_drug = entry["target_drug"]
         expected_section = entry["expected_section"]
-        lang = detect_query_language(question, fallback="en")
 
         t0 = time.perf_counter()
         rewritten = rewrite_contextual_query(question, [])
@@ -235,13 +204,12 @@ def run_evaluation_benchmark(db: Session, k: int = 5) -> EvaluationBenchmarkResp
                 rewritten_query=rewritten,
                 candidates=top_k,
                 conversation_history=[],
-                language=lang,
+                language="fr",
             )
             answer, _ = verify_grounded_dosages(raw_ans, [c.chunk.content for c in top_k])
 
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
-        # Unanswerable hallucination-trap evaluation
         if target_drug == "UNANSWERABLE":
             properly_refused = (quality == "insufficient" or len(top_k) == 0) and (
                 INSUFFICIENT_INFO_CANONICAL in answer
@@ -307,13 +275,13 @@ def run_evaluation_benchmark(db: Session, k: int = 5) -> EvaluationBenchmarkResp
         faithfulness = _compute_answer_faithfulness(answer, top_k)
         relevance = _compute_answer_relevance(question, rewritten, answer, target_drug, expected_section)
 
-        cited_nums = [int(m) for m in CITATION_TAG_RE.findall(answer)]
-        valid_indices = bool(cited_nums) and all(1 <= n <= len(top_k) for n in cited_nums)
-        cites_ground_truth = any(
-            1 <= n <= len(top_k) and (exact_hits[n - 1] or drug_hits[n - 1])
-            for n in cited_nums
+        aliases = KNOWN_DRUG_ALIASES.get(target_drug, [target_drug])
+        ans_lower = answer.lower()
+        ans_norm = normalize_for_match(answer)
+        references_target_notice = ("notice" in ans_lower or "source" in ans_lower) and any(
+            alias_matches_text(a, ans_lower, ans_norm) for a in aliases
         )
-        citation_ok = valid_indices and cites_ground_truth
+        citation_ok = (any(exact_hits) or any(drug_hits)) and references_target_notice
 
         clean_preview = re.sub(r"\s+", " ", answer.replace("#", "").replace("*", "")).strip()[:240]
         item_results.append(

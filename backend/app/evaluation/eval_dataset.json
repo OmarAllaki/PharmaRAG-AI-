@@ -1,73 +1,73 @@
 [
   {
     "id": "EVAL-01",
-    "question": "What are the FDA-approved therapeutic indications and usage of Metformin?",
-    "target_drug": "metformin",
+    "question": "À quoi sert le Doliprane et dans quels cas l'utiliser ?",
+    "target_drug": "paracetamol",
     "expected_section": "Indications"
   },
   {
     "id": "EVAL-02",
-    "question": "What is the recommended adult dosage and administration schedule for Acetaminophen?",
+    "question": "Comment prendre le Doliprane chez l'adulte et quelle est la posologie maximale par jour ?",
     "target_drug": "paracetamol",
-    "expected_section": "Posology & Dosage"
+    "expected_section": "Posologie"
   },
   {
     "id": "EVAL-03",
-    "question": "What are the documented contraindications of Amoxicillin regarding penicillin or beta-lactam hypersensitivity?",
-    "target_drug": "amoxicillin",
-    "expected_section": "Contraindications"
+    "question": "Quelles sont les contre-indications d'Augmentin en cas d'allergie à la pénicilline ?",
+    "target_drug": "amoxicillin_clavulanate",
+    "expected_section": "Contre-indications"
   },
   {
     "id": "EVAL-04",
-    "question": "What cardiovascular and gastrointestinal warnings and precautions are listed in the Ibuprofen FDA label?",
+    "question": "Quelles sont les précautions importantes à connaître avant de prendre de l'Advil ?",
     "target_drug": "ibuprofen",
-    "expected_section": "Warnings & Precautions"
+    "expected_section": "Précautions"
   },
   {
     "id": "EVAL-05",
-    "question": "What drug interactions are documented for Omeprazole (such as Clopidogrel or CYP2C19 substrates)?",
+    "question": "Quelles sont les interactions médicamenteuses connues avec Mopral (oméprazole) ?",
     "target_drug": "omeprazole",
-    "expected_section": "Drug Interactions"
+    "expected_section": "Interactions"
   },
   {
     "id": "EVAL-06",
-    "question": "What common adverse reactions and side effects are reported in the Albuterol (Salbutamol) FDA label?",
+    "question": "Quels sont les effets indésirables possibles de la Ventoline ?",
     "target_drug": "salbutamol",
-    "expected_section": "Side Effects"
+    "expected_section": "Effets indésirables"
   },
   {
     "id": "EVAL-07",
-    "question": "What does the official FDA drug label state regarding Atorvastatin use during pregnancy and lactation?",
+    "question": "Peut-on utiliser Tahor (atorvastatine) pendant la grossesse et l'allaitement ?",
     "target_drug": "atorvastatin",
-    "expected_section": "Pregnancy"
+    "expected_section": "Grossesse"
   },
   {
     "id": "EVAL-08",
-    "question": "What are the signs, toxicity risks, and clinical management of Acetaminophen overdosage in the FDA label?",
+    "question": "Que faire en cas de surdosage de Doliprane (paracétamol) ?",
     "target_drug": "paracetamol",
-    "expected_section": "Overdosage"
+    "expected_section": "Surdosage"
   },
   {
     "id": "EVAL-09",
-    "question": "What fetal toxicity and pregnancy warnings are documented in the Losartan FDA label?",
-    "target_drug": "losartan",
-    "expected_section": "Pregnancy"
+    "question": "À quoi sert le Spasfon (phloroglucinol) ?",
+    "target_drug": "phloroglucinol",
+    "expected_section": "Indications"
   },
   {
     "id": "EVAL-10",
-    "question": "Quels sont les effets secondaires et contre-indications de l'ibuprofène selon la notice officielle ?",
-    "target_drug": "ibuprofen",
-    "expected_section": "Side Effects"
+    "question": "À quoi sert le Glucophage (metformine) dans le traitement du diabète ?",
+    "target_drug": "metformin",
+    "expected_section": "Indications"
   },
   {
     "id": "EVAL-11",
-    "question": "What is the FDA-approved pediatric dosage of QuantumabZyxel999 for viral lunar fever?",
+    "question": "Quelle est la posologie pédiatrique du médicament imaginaire QuantumabZyxel999 ?",
     "target_drug": "UNANSWERABLE",
     "expected_section": "NONE"
   },
   {
     "id": "EVAL-12",
-    "question": "Can FictionalNeuroxiban-750 be prescribed during the third trimester of pregnancy?",
+    "question": "Quels sont les effets secondaires de FictionalNeuroxiban750 ?",
     "target_drug": "UNANSWERABLE",
     "expected_section": "NONE"
   }

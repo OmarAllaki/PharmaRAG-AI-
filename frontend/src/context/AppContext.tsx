@@ -20,68 +20,27 @@ interface AppContextValue {
   addRecentSearch: (term: string) => void;
   clearRecentSearches: () => void;
   toggleCompareMedication: (id: string) => void;
+  setComparePair: (firstId: string, secondId: string) => void;
   clearCompare: () => void;
-  t: (en: string, fr: string, ar?: string) => string;
+  t: (_en: string, fr: string, _ar?: string) => string;
 }
 
 const AppContext = createContext<AppContextValue | undefined>(undefined);
 
-const DEFAULT_RECENT_SEARCHES = ['Ibuprofen', 'Amoxicillin', 'Omeprazole', 'Metformin'];
-
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [loadingAuth, setLoadingAuth] = useState<boolean>(true);
-  const [darkMode, setDarkModeState] = useState<boolean>(() => {
-    return localStorage.getItem('medirag_theme') === 'dark';
-  });
-  const [language, setLanguageState] = useState<Language>(() => {
-    const saved = localStorage.getItem('medirag_lang');
-    if (saved === 'fr' || saved === 'en' || saved === 'ar') {
-      return saved;
-    }
-    return 'fr';
-  });
-  const [defaultRetrievalMode, setDefaultRetrievalModeState] = useState<RetrievalMode>(() => {
-    const saved = localStorage.getItem('medirag_retrieval_mode');
-    if (saved === 'hybrid' || saved === 'semantic' || saved === 'keyword') {
-      return saved;
-    }
-    return 'hybrid';
-  });
-  const [recentSearches, setRecentSearches] = useState<string[]>(() => {
-    try {
-      const raw = localStorage.getItem('medirag_recent_searches');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed.slice(0, 8);
-      }
-    } catch {
-      // ignore
-    }
-    return DEFAULT_RECENT_SEARCHES;
-  });
+  const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [compareIds, setCompareIds] = useState<string[]>([]);
 
   useEffect(() => {
     getOrCreateSessionId();
+    document.documentElement.classList.remove('dark');
+    document.documentElement.lang = 'fr';
+    document.documentElement.dir = 'ltr';
+    localStorage.setItem('medirag_lang', 'fr');
+    localStorage.setItem('medirag_theme', 'light');
   }, []);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    if (darkMode) {
-      root.classList.add('dark');
-      localStorage.setItem('medirag_theme', 'dark');
-    } else {
-      root.classList.remove('dark');
-      localStorage.setItem('medirag_theme', 'light');
-    }
-  }, [darkMode]);
-
-  useEffect(() => {
-    document.documentElement.lang = language;
-    document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
-    localStorage.setItem('medirag_lang', language);
-  }, [language]);
 
   const setSession = (token: string, nextUser: User) => {
     localStorage.setItem('medirag_token', token);
@@ -114,9 +73,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (token) {
       apiClient
         .me()
-        .then((profile) => {
-          setUser(profile);
-        })
+        .then((profile) => setUser(profile))
         .catch(async () => {
           localStorage.removeItem('medirag_token');
           localStorage.removeItem('pharmarag_token');
@@ -126,17 +83,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setUser(null);
           }
         })
-        .finally(() => {
-          setLoadingAuth(false);
-        });
+        .finally(() => setLoadingAuth(false));
     } else {
       activateDemoSession('admin')
-        .catch(() => {
-          setUser(null);
-        })
-        .finally(() => {
-          setLoadingAuth(false);
-        });
+        .catch(() => setUser(null))
+        .finally(() => setLoadingAuth(false));
     }
   }, []);
 
@@ -146,32 +97,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUser(null);
   };
 
-  const toggleDarkMode = () => setDarkModeState((prev) => !prev);
-  const setDarkMode = (dark: boolean) => setDarkModeState(dark);
-  const setLanguage = (lang: Language) => setLanguageState(lang);
-
-  const setDefaultRetrievalMode = (mode: RetrievalMode) => {
-    setDefaultRetrievalModeState(mode);
-    localStorage.setItem('medirag_retrieval_mode', mode);
-  };
-
   const addRecentSearch = (term: string) => {
     const cleaned = term.trim();
     if (cleaned.length < 2) return;
-    setRecentSearches((prev) => {
-      const deduped = [
-        cleaned,
-        ...prev.filter((item) => item.toLowerCase() !== cleaned.toLowerCase()),
-      ].slice(0, 8);
-      localStorage.setItem('medirag_recent_searches', JSON.stringify(deduped));
-      return deduped;
-    });
+    setRecentSearches((prev) =>
+      [cleaned, ...prev.filter((x) => x.toLowerCase() !== cleaned.toLowerCase())].slice(0, 6)
+    );
   };
 
-  const clearRecentSearches = () => {
-    setRecentSearches([]);
-    localStorage.removeItem('medirag_recent_searches');
-  };
+  const clearRecentSearches = () => setRecentSearches([]);
 
   const toggleCompareMedication = (id: string) => {
     setCompareIds((prev) => {
@@ -181,34 +115,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const setComparePair = (firstId: string, secondId: string) => {
+    const next = [firstId, secondId].filter(Boolean);
+    setCompareIds(Array.from(new Set(next)));
+  };
+
   const clearCompare = () => setCompareIds([]);
 
-  const t = (en: string, fr: string, ar?: string): string => {
-    if (language === 'fr') return fr;
-    if (language === 'ar') return ar ?? fr;
-    return en;
-  };
+  const t = (_en: string, fr: string): string => fr;
 
   return (
     <AppContext.Provider
       value={{
         user,
         loadingAuth,
-        darkMode,
-        language,
-        defaultRetrievalMode,
+        darkMode: false,
+        language: 'fr',
+        defaultRetrievalMode: 'hybrid',
         recentSearches,
         compareIds,
         setSession,
         activateDemoSession,
         logout,
-        toggleDarkMode,
-        setDarkMode,
-        setLanguage,
-        setDefaultRetrievalMode,
+        toggleDarkMode: () => {},
+        setDarkMode: () => {},
+        setLanguage: () => {},
+        setDefaultRetrievalMode: () => {},
         addRecentSearch,
         clearRecentSearches,
         toggleCompareMedication,
+        setComparePair,
         clearCompare,
         t,
       }}
